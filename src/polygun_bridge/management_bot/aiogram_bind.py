@@ -1,33 +1,54 @@
-"""Aiogram 3 binding.
+from datetime import datetime, UTC
+from aiogram import Bot, Dispatcher
+from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
-The dispatcher is constructed only when aiogram is installed and a token is
-passed by the caller. Tests never pass a token. Command text is delegated to
-ManagementRouter, which already enforces the owner allow-list.
-"""
-
-from __future__ import annotations
-
-from polygun_bridge.management_bot.commands import COMMANDS, ManagementRouter
+from .commands import COMMANDS, INFO, MENU
 
 
-def command_names() -> tuple[str, ...]:
+def command_names():
     return tuple(name[1:] for name in COMMANDS)
 
 
-def build_dispatcher(router: ManagementRouter, token: str | None):
-    if not token:
-        raise RuntimeError("management bot token is required to open Telegram")
-    from aiogram import Bot, Dispatcher
-    from aiogram.filters import Command
-    from aiogram.types import Message
+def private_owner(message, owner):
+    return (
+        message.chat.type == "private"
+        and message.chat.id == owner
+        and message.from_user
+        and message.from_user.id == owner
+    )
 
+
+def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
+    buttons = [KeyboardButton(text=k) for k in MENU]
+    menu = ReplyKeyboardMarkup(
+        keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
+        resize_keyboard=True,
+    )
 
-    @dispatcher.message(Command(*command_names()))
-    async def on_command(message: Message) -> None:
-        actor = message.from_user.id if message.from_user else None
-        text = message.text or ""
-        await message.answer(router.handle(actor, text))
+    @dispatcher.message()
+    async def on_command(message):
+        actor = router.service.owner_id
+        if not private_owner(message, actor) or not message.text:
+            return
+        text = MENU.get(message.text, message.text)
+        if (
+            text not in ("/stop", "/emergency", "/pause")
+            and abs((datetime.now(UTC) - message.date).total_seconds()) > 120
+        ):
+            return
+        if message.forward_origin is not None:
+            return
+        if text.split()[:1] and text.split()[0] in INFO:
+            try:
+                result = await reader.consult(actor, text)
+            except Exception:
+                result = "Consultazione non confermata. Controlla la chat PolyGun."
+        else:
+            result = router.handle(actor, text)
+        await message.answer(result[:4000], reply_markup=menu)
+        if router.restart:
+            await dispatcher.stop_polling()
 
     return bot, dispatcher

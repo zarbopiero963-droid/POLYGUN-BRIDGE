@@ -7,36 +7,23 @@ Live buy/sell is refused in this build: orders stay awaiting_user_confirm.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from typing import Protocol
 
-from polygun_bridge.polygun.catalog import INFO_ACTIONS, LiveTradeRefused, MenuMismatch, require_button
+from polygun_bridge.parsers.messages import valid_market
+from polygun_bridge.polygun.catalog import (
+    INFO_ACTIONS,
+    LiveTradeRefused,
+    MenuMismatch,
+)
 
 
-@dataclass
-class FakeTransport:
-    """Deterministic stand-in used by tests. Not a connection to PolyGun."""
-
-    buttons: list[str]
-    replies: dict[str, str] = field(default_factory=dict)
-    sent: list[str] = field(default_factory=list)
-
-    def send_text(self, text: str) -> str:
-        self.sent.append(text)
-        return self.replies.get(text, "")
-
-    def click(self, label: str) -> str:
-        require_button(label)
-        if label not in self.buttons:
-            raise MenuMismatch(f"button not available: {label}")
-        self.sent.append(label)
-        reply = self.replies.get(label)
-        if not reply:
-            raise MenuMismatch("incomplete PolyGun reply")
-        return reply
+class ReadTransport(Protocol):
+    def send_text(self, text: str) -> str: ...
+    def click(self, label: str) -> str: ...
 
 
 class PolyGunClient:
-    def __init__(self, transport: FakeTransport) -> None:
+    def __init__(self, transport: ReadTransport) -> None:
         self.transport = transport
 
     def consult(self, action: str) -> str:
@@ -45,7 +32,7 @@ class PolyGunClient:
         return self.transport.click(INFO_ACTIONS[action])
 
     def open_market_url(self, url: str) -> str:
-        if "polymarket.com" not in url:
+        if not valid_market(url):
             raise MenuMismatch("refusing non-Polymarket url")
         reply = self.transport.send_text(url)
         if not reply:

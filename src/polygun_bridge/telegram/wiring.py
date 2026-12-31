@@ -6,11 +6,20 @@ import os
 from pathlib import Path
 
 from polygun_bridge.queue.intake import Intake
-from polygun_bridge.telegram.receiver import RecordingReceiver
+from typing import Protocol
+from polygun_bridge.telegram.receiver import Incoming
+
+
+class Receiver(Protocol):
+    connected: bool
+
+    def drain(self) -> list[Incoming]: ...
 
 
 def assert_session_private(path: str) -> None:
     file = Path(path)
+    if file.is_symlink() or (file.exists() and not file.is_file()):
+        raise PermissionError("invalid session path")
     if not file.exists():
         return
     mode = file.stat().st_mode & 0o077
@@ -18,7 +27,7 @@ def assert_session_private(path: str) -> None:
         raise PermissionError("session file is readable by group or others")
 
 
-def drain_into(receiver: RecordingReceiver, intake: Intake) -> list[dict]:
+def drain_into(receiver: Receiver, intake: Intake) -> list[dict]:
     if not receiver.connected:
         raise RuntimeError("receiver disconnected")
     results = []

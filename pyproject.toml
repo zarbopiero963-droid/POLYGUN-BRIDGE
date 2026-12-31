@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
   "telethon>=1.38,<2",
   "aiogram>=3.13,<4",
+  "cryptography>=44",
 ]
 
 [project.scripts]

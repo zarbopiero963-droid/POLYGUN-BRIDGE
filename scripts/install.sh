@@ -1,35 +1,35 @@
 #!/bin/sh
-# Installer for Debian 12 and Ubuntu 24.04 only.
-# Does not touch unrelated systemd units. Does not start Telegram login.
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
-PREFIX="${PREFIX:-/opt/polygun-bridge}"
-DATA="${DATA:-/var/lib/polygun-bridge}"
-if [ "$(id -u)" -ne 0 ]; then
-  echo "run as root on the VPS" >&2
-  exit 1
-fi
+[ "$(id -u)" = 0 ]
 . /etc/os-release
-case "${ID}-${VERSION_ID}" in
-  debian-12|ubuntu-24.04) ;;
-  *) echo "unsupported OS: ${ID} ${VERSION_ID}" >&2; exit 2 ;;
-esac
-python3 --version
-install -d -m 0750 "$PREFIX" "$DATA" /etc/polygun-bridge /var/log/polygun-bridge
-if [ ! -x "$PREFIX/.venv/bin/python" ]; then
-  python3 -m venv "$PREFIX/.venv"
+case "$ID-$VERSION_ID" in debian-12|ubuntu-24.04) ;; *) exit 2;; esac
+PY=${PYTHON312:-python3.12}
+"$PY" -c 'import sys,sqlite3; assert sys.version_info[:2]==(3,12) and hasattr(sqlite3.Connection,"serialize")'
+cd "$(dirname "$0")/.."
+prefix=/opt/polygun-bridge
+data=/var/lib/polygun-bridge
+[ ! -e "$prefix/current" ] || exit 3
+if ! id polygun >/dev/null 2>&1; then
+ useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin polygun
 fi
-"$PREFIX/.venv/bin/pip" install --upgrade pip
-"$PREFIX/.venv/bin/pip" install -r "$ROOT/requirements.txt"
-mkdir -p "$PREFIX/app"
-cp -a "$ROOT/src" "$ROOT/pyproject.toml" "$ROOT/requirements.txt" "$PREFIX/app/"
-"$PREFIX/.venv/bin/python" -m polygun_bridge.cli init-db "$DATA/bridge.sqlite" || \
-  PYTHONPATH="$PREFIX/app/src" "$PREFIX/.venv/bin/python" -m polygun_bridge.cli init-db "$DATA/bridge.sqlite"
-chmod 0600 "$DATA/bridge.sqlite"
-if [ ! -f /etc/polygun-bridge/bridge.env ]; then
-  install -m 0600 "$ROOT/.env.example" /etc/polygun-bridge/bridge.env
-  echo "wrote /etc/polygun-bridge/bridge.env from example; replace placeholders locally" >&2
+install -d -m 755 "$prefix"
+install -d -o polygun -g polygun -m 700 "$data"
+install -d -m 700 /etc/polygun-bridge
+release=$(mktemp -d "$prefix/release.XXXXXXXX")
+chmod 755 "$release"
+"$PY" -m venv "$release"
+"$release/bin/python" -m pip install .
+"$release/bin/python" -m pip check
+runuser -u polygun -- "$release/bin/polygun-bridge" init-db "$data/bridge.sqlite"
+envfile=/etc/polygun-bridge/bridge.env
+if [ ! -e "$envfile" ]; then install -m 600 .env.example "$envfile"; fi
+chmod 600 "$envfile"
+if [ ! -e /etc/polygun-bridge/archive.key ]; then
+ "$release/bin/polygun-bridge" keygen /etc/polygun-bridge/archive.key
 fi
-install -m 0644 "$ROOT/deploy/polygun-bridge.service" /etc/systemd/system/polygun-bridge.service
+ln -s "$release" "$prefix/current"
+install -m 644 deploy/polygun-bridge.service /etc/systemd/system/
+install -m 644 scripts/backup.sh "$prefix/"
+install -m 644 deploy/polygun-bridge-backup.* /etc/systemd/system/
 systemctl daemon-reload
-echo "installed. systemctl enable --now is intentionally NOT run until credentials exist."
+echo "Installed offline. Configure locally before enable."

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import shutil
+import os
 import sqlite3
 from pathlib import Path
 
 from polygun_bridge import __version__
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -108,32 +108,74 @@ CREATE TABLE IF NOT EXISTS service_state (
 class Database:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.is_symlink() or (self.path.exists() and not self.path.is_file()):
+            raise PermissionError("unsafe database path")
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path.touch(mode=0o600, exist_ok=True)
+        os.chmod(self.path, 0o600)
         self._conn = sqlite3.connect(self.path)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
-        self.migrate()
+        try:
+            self.migrate()
+        except BaseException:
+            self.close()
+            raise
 
     def close(self) -> None:
         self._conn.close()
 
     def migrate(self) -> None:
+        if self.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+        ).fetchone():
+            version = self.execute(
+                "SELECT max(version) FROM schema_migrations"
+            ).fetchone()[0]
+            if version not in (1, SCHEMA_VERSION):
+                raise RuntimeError("unsupported schema")
         self._conn.executescript(_SCHEMA)
-        row = self._conn.execute("SELECT MAX(version) AS v FROM schema_migrations").fetchone()
+        row = self._conn.execute(
+            "SELECT MAX(version) AS v FROM schema_migrations"
+        ).fetchone()
+        if row["v"] not in (None, 1, SCHEMA_VERSION):
+            raise RuntimeError("unsupported schema")
         if row["v"] is None:
-            self._conn.execute("INSERT INTO schema_migrations(version) VALUES (?)", (SCHEMA_VERSION,))
+            self._conn.execute(
+                "INSERT INTO schema_migrations(version) VALUES (?)", (1,)
+            )
             self._conn.execute(
                 "INSERT INTO service_state(id, running, paused, emergency_stop, version) VALUES (1, 0, 0, 0, ?)",
                 (__version__,),
             )
             self._conn.commit()
 
+        if row["v"] in (None, 1):
+            with self._conn:
+                self.execute(
+                    "CREATE INDEX IF NOT EXISTS duplicate_content ON duplicates(source_telegram_id,content_hash)"
+                )
+                self.execute(
+                    "CREATE INDEX IF NOT EXISTS pending_requests ON requests(state)"
+                )
+                self.execute(
+                    "INSERT INTO schema_migrations(version) VALUES (?)",
+                    (SCHEMA_VERSION,),
+                )
+        self.execute(
+            "UPDATE service_state SET version=? WHERE id=1 AND version<>?",
+            (__version__, __version__),
+        )
+        self.commit()
+
     def integrity_ok(self) -> bool:
         row = self._conn.execute("PRAGMA integrity_check").fetchone()
         return row[0] == "ok"
 
     def set_setting(self, key: str, value: str) -> None:
-        old = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        old = self._conn.execute(
+            "SELECT value FROM settings WHERE key = ?", (key,)
+        ).fetchone()
         self._conn.execute(
             "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')",
             (key, value),
@@ -145,47 +187,13 @@ class Database:
         self._conn.commit()
 
     def get_setting(self, key: str, default: str | None = None) -> str | None:
-        row = self._conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        row = self._conn.execute(
+            "SELECT value FROM settings WHERE key = ?", (key,)
+        ).fetchone()
         return default if row is None else row["value"]
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         return self._conn.execute(sql, params)
 
     def commit(self) -> None:
-        self._conn.commit()
-
-    def backup_to(self, destination: str | Path) -> Path:
-        destination = Path(destination)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not self.integrity_ok():
-            raise RuntimeError("refusing backup of a corrupt database")
-        self._conn.commit()
-        dest = sqlite3.connect(destination)
-        try:
-            self._conn.backup(dest)
-        finally:
-            dest.close()
-        return destination
-
-    def restore_from(self, source: str | Path) -> None:
-        source = Path(source)
-        try:
-            probe = sqlite3.connect(f"file:{source}?mode=ro", uri=True)
-            try:
-                result = probe.execute("PRAGMA integrity_check").fetchone()[0]
-            finally:
-                probe.close()
-        except sqlite3.DatabaseError as exc:
-            raise RuntimeError("refusing restore of a corrupt backup") from exc
-        if result != "ok":
-            raise RuntimeError("refusing restore of a corrupt backup")
-        self.close()
-        shutil.copy2(source, self.path)
-        self._conn = sqlite3.connect(self.path)
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute("PRAGMA foreign_keys = ON")
-        self._conn.execute(
-            "UPDATE requests SET state = 'suspended' WHERE state IN ('uncertain', 'suspended', 'in_progress')"
-        )
-        self._conn.execute("UPDATE service_state SET running = 0, paused = 1 WHERE id = 1")
         self._conn.commit()

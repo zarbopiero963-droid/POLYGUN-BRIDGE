@@ -1,0 +1,11 @@
+[Unit]
+Description=POLYGUN-BRIDGE encrypted local backup
+[Service]
+Type=oneshot
+UMask=0077
+Environment=RETENTION_DAYS=30
+ExecStart=/bin/sh /opt/polygun-bridge/backup.sh
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectHome=true
+LimitCORE=0

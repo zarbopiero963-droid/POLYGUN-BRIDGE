@@ -16,7 +16,7 @@ class BridgeService:
         row = self._row()
         if row["emergency_stop"]:
             raise PermissionError("emergency stop is latched; clear it explicitly")
-        self.db.execute("UPDATE service_state SET running = 1, paused = 0 WHERE id = 1")
+        self.db.execute("UPDATE service_state SET running = 1 WHERE id = 1")
         self.db.commit()
 
     def pause(self, actor_id: int) -> None:
@@ -37,6 +37,9 @@ class BridgeService:
             "UPDATE service_state SET running = 0, paused = 1, emergency_stop = 1, emergency_reason = ? WHERE id = 1",
             (reason,),
         )
+        self.db.execute(
+            "UPDATE requests SET state='suspended' WHERE state IN ('queued','in_progress')"
+        )
         pending = self.db.execute(
             "SELECT COUNT(*) AS n FROM requests WHERE state IN ('queued', 'suspended', 'uncertain')"
         ).fetchone()["n"]
@@ -56,9 +59,15 @@ class BridgeService:
 
     def status(self) -> dict:
         row = self._row()
-        last_message = self.db.execute("SELECT MAX(received_at) AS t FROM messages").fetchone()["t"]
-        last_reply = self.db.execute("SELECT MAX(received_at) AS t FROM polygun_responses").fetchone()["t"]
-        errors = self.db.execute("SELECT COUNT(*) AS n FROM events WHERE level = 'error'").fetchone()["n"]
+        last_message = self.db.execute(
+            "SELECT MAX(received_at) AS t FROM messages"
+        ).fetchone()["t"]
+        last_reply = self.db.execute(
+            "SELECT MAX(received_at) AS t FROM polygun_responses"
+        ).fetchone()["t"]
+        errors = self.db.execute(
+            "SELECT COUNT(*) AS n FROM events WHERE level = 'error'"
+        ).fetchone()["n"]
         return {
             "running": bool(row["running"]),
             "paused": bool(row["paused"]),

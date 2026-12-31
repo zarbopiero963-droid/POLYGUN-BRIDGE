@@ -1,19 +1,11 @@
 #!/bin/sh
-# Offline update helper. Refuses to run without an existing database backup.
-# Does not git pull and does not start Telegram.
+# Offline baseline: prepare a protected snapshot before a reviewed update.
 set -eu
-if [ "$#" -ne 2 ]; then
-  echo "usage: update.sh DATA_DIR BACKUP_DIR" >&2
-  exit 1
-fi
-DATA="$1"
-BACKUP="$2"
-mkdir -p "$BACKUP"
-STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-if [ ! -f "$DATA/bridge.sqlite" ]; then
-  echo "missing database" >&2
-  exit 2
-fi
-cp -a "$DATA/bridge.sqlite" "$BACKUP/bridge.sqlite.$STAMP"
-echo "backup=$BACKUP/bridge.sqlite.$STAMP"
-echo "rollback=cp -a $BACKUP/bridge.sqlite.$STAMP $DATA/bridge.sqlite"
+umask 077
+[ "$#" = 2 ] || { echo "usage: update.sh DATA_DIR BACKUP_DIR" >&2; exit 1; }
+[ -f "$1/bridge.sqlite" ] || exit 2
+mkdir -p "$2"
+target=$(mktemp -d "$2/snapshot.XXXXXXXX")
+cli=/opt/polygun-bridge/current/bin/polygun-bridge
+"$cli" backup "$1/bridge.sqlite" "$target/db.sealed" --key /etc/polygun-bridge/archive.key
+printf 'Encrypted backup %s/db.sealed\n' "$target"

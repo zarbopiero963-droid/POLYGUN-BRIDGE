@@ -1,29 +1,51 @@
-# Operational manual (offline build)
+# Base offline della PR 14
 
-Live Telegram and PolyGun checks are a later phase with the owner present.
+Usare solo dati sintetici e una macchina di prova dedicata. L'avvio della rete è
+rifiutato in questa versione. La presenza dei client e del dispatcher non abilita
+la ricezione Telegram o consultazioni autentiche. Nessun ordine viene inviato.
 
-Supported installer OS strings: debian 12 and ubuntu 24.04.
+## Installazione
 
-    sudo sh scripts/install.sh
+Su Debian 12 predisporre separatamente CPython 3.12 con venv, pip e il supporto
+SQLite per serialize. Su Ubuntu 24.04 predisporre python3.12-venv. L'interprete deve
+essere accessibile all'utente di sistema polygun. Da un checkout revisionato eseguire
 
-The script creates /opt/polygun-bridge, /var/lib/polygun-bridge and /etc/polygun-bridge/bridge.env mode 0600 when missing. It does not enable the service and does not run a Telethon login.
+    sudo env PYTHON312=/percorso/python3.12 sh scripts/install.sh
 
-Create the service user before enable:
+Lo script usa percorsi dedicati in /opt, /etc e /var/lib sotto polygun-bridge,
+installa una nuova release e genera la chiave locale se assente. Non abilita servizio
+o timer. Non eseguire su un'installazione di produzione. Il modello di configurazione
+ha solo campi vuoti. Per una prova del ciclo offline impostare nel file locale
+bridge.env POLYGUN_DB sul percorso /var/lib/polygun-bridge/bridge.sqlite,
+POLYGUN_OWNER_ID su un intero positivo sintetico e POLYGUN_ENABLE_NETWORK a zero.
+Lasciare vuote le credenziali.
 
-    sudo useradd --system --home /var/lib/polygun-bridge --shell /usr/sbin/nologin polygun
-    sudo chown -R polygun:polygun /var/lib/polygun-bridge
+## Backup e recupero
 
-Maintenance, from a checkout:
+Da root sul sistema di prova eseguire `sh scripts/backup.sh`. Le copie cifrate di
+database e configurazione finiscono in una directory snapshot sotto
+/var/backups/polygun-bridge. La retention predefinita è 30 giorni. Conservare una
+copia protetta della chiave separatamente. La sessione Telethon non è inclusa.
+Con servizio fermo, ripristinare in percorsi nuovi e privati usando il comando
+polygun-bridge in /opt/polygun-bridge/current/bin.
 
-    PYTHONPATH=src python -m polygun_bridge.cli --version
-    PYTHONPATH=src python -m polygun_bridge.cli init-db ./bridge.sqlite
-    PYTHONPATH=src python -m polygun_bridge.cli backup ./bridge.sqlite ./bridge.sqlite.bak
-    PYTHONPATH=src python -m polygun_bridge.cli restore ./bridge.sqlite.bak ./bridge.sqlite
+    polygun-bridge restore db.sealed /percorso/nuovo.sqlite --key /etc/polygun-bridge/archive.key
+    polygun-bridge unseal-config env.sealed /percorso/nuovo.env --key /etc/polygun-bridge/archive.key
 
-Restore forces the service paused and rewrites in-progress requests to suspended.
+Verificare proprietario, permessi, database e configurazione prima di sostituire dati.
+Il database ripristinato parte in pausa. Nessun ripristino automatico delle sessioni.
+Il comando `sh scripts/update.sh DATA_DIR BACKUP_DIR` prepara solo una copia cifrata
+del database. La funzione Python di rollback ripristina collegamento e database se
+il controllo di una release fallisce. Non certifica il riavvio di systemd.
 
-Management commands: /start /help /status /sources /settings /markets /balance /portfolio /orders /history /stats /logs /pause /resume /stop /system /version /emergency
+## Verifica riproducibile
 
-Only POLYGUN_OWNER_ID is accepted. Market, balance, portfolio and orders return polygun offline until a transport is attached. They do not send orders.
+In un ambiente virtuale Python 3.12 isolato eseguire
 
-/emergency latches intake and reports queued or suspended requests. Orders already open inside PolyGun are not cancelled.
+    python -m pip install . pytest
+    python -m pip check
+    python -m pytest
+    python .github/check_credentials.py
+
+La verifica delle credenziali richiede la cronologia Git completa. Consultare
+SECURITY.md prima di pubblicare. Nessuna prova richiede token o account reali.
