@@ -4,7 +4,7 @@ Il runtime richiede attivazione locale. Telethon riceve eventi e Aiogram gestisc
 
 Una richiesta informativa per provider alla volta. Il limite complessivo del lettore è 25 secondi. Il termine FloodWait del peer è persistente in SQLite. Il trasporto condiviso e il processo restano punti comuni di guasto. Le notifiche sono best effort e il RetryAfter del gestionale resta in memoria.
 
-Il gestionale restituisce i valori estratti in privato. La mappatura 2 accetta solo un sottoinsieme di etichette documentate ed esplicitamente valorizzate. Nessuna garanzia che la grafica Telegram reale adotti il separatore e le unità riconosciute. Una modifica concorrente dello stesso messaggio può rimanere ambigua. Le risposte non riconosciute sono escluse dagli snapshot. I prezzi non sono prezzi garantiti di esecuzione. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
+Il gestionale restituisce i valori estratti in privato. La mappatura 3 accetta solo un sottoinsieme di etichette documentate ed esplicitamente valorizzate. Nessuna garanzia che la grafica Telegram reale adotti il separatore e le unità riconosciute. Una modifica concorrente dello stesso messaggio può rimanere ambigua. Le risposte non riconosciute sono escluse dagli snapshot. I prezzi non sono prezzi garantiti di esecuzione. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
 
 ## Fonti economiche
 

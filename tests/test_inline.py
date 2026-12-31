@@ -244,3 +244,25 @@ def test_local_pagination(reg, monkeypatch):
     edit.assert_awaited_once()
     assert "/inline 2" in edit.await_args.args[0]
     assert reg.db.execute("SELECT COUNT(*) FROM consultations").fetchone()[0] == 0
+
+
+def test_expired_wait_does_not_retry_unrelated_failures(reg):
+    slot = reg.slots["polygun"]
+    slot.connected = False
+    slot.adapter.connect = AsyncMock(side_effect=ValueError)
+    slot.adapter.retry_at = lambda: time.time() - 1
+    asyncio.run(reg.connect("polygun"))
+    assert slot.retry_at == 0
+
+
+def test_form_and_isolation(reg):
+    msg = screen([])
+    msg.reply_markup = NS(force_reply=True)
+    reg.observe(msg)
+    msg.sender_id = 9
+    msg.id = 12
+    reg.observe(msg)
+    assert reg.db.execute("SELECT COUNT(*) FROM screens").fetchone()[0] == 1
+    assert "input" in reg.catalog_page(1)
+    with pytest.raises(PermissionError):
+        reg.catalog_page(2)

@@ -96,7 +96,8 @@ class Registry:
                     await self.notify("auth_error")
                 return
             except Exception:
-                slot.retry_at = getattr(slot.adapter, "retry_at", lambda: 0)()
+                deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
+                slot.retry_at = deadline if deadline > time.time() else 0
                 return
 
     def retry_due(self):
@@ -288,7 +289,14 @@ class Registry:
                 continue
             catalog = getattr(slot.adapter, "catalog", None)
             if catalog:
-                catalog.observe(message)
+                try:
+                    catalog.observe(message)
+                except (ValueError, TypeError, AttributeError):
+                    with self.db._conn:
+                        self.db.execute(
+                            "INSERT INTO events(level,code,detail) VALUES('warning','invalid_markup',?)",
+                            (key,),
+                        )
 
     def cancel(self):
         for slot in self.slots.values():

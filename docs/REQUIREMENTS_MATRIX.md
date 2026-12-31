@@ -719,3 +719,14 @@ L03 | 13 | Attesa persistente | polygun/wait.py | test_flood_reopen | #10 | impl
 L04 | 11 | Preferenze e invio | notifications/delivery.py | test_notifications | #10 | collegato | sintetica | consegna best effort | B
 L05 | 21 | Installazione TLS | scripts/tls.sh | container Debian e Ubuntu | #10 | implementato | HTTPS | systemctl simulato | E
 L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | #10 | implementato | simulazione | controllo iniziale | E
+
+## Catalogo inline · issue #11
+
+ID | README | Requisito | File | Test | PR | Implementazione | Verifica | Limite | Residuo
+---|---|---|---|---|---|---|---|---|---
+I01 | 4,7 | Osservazione tastiere e revisioni | providers/screens.py, runtime.py | test_observe | #12 | collegata | sintetica | solo schermate ricevute | B/C
+I02 | 7,15 | Blocco permanente e default chiuso | security/inline.py | test_forbidden, test_unapproved | #12 | implementato | sintetica | riconoscimento linguistico parziale | revisione
+I03 | 7,14 | Storico, coordinate, associazioni | database/v4.py, providers/screens.py | test_multiple_and_secrets, test_edited_dashboard | #12 | implementato | sintetica | correlazione necessaria | C
+I04 | 7,10 | Paginazione privata e viste dinamiche | management_bot/aiogram_bind.py | test_local_pagination, test_extra_read_view | #12 | collegata | dispatcher locale | navigazione provider bloccata senza vincoli | B
+I05 | 13 | Riattivazione e attesa per peer | providers/registry.py | test_reconnect, test_flood_reopen | #12 | collegata | sintetica | trasporto comune | B/E
+I06 | 21,22 | Aggiornamento schema e ripristino | database/store.py, security/archive.py | test_migration, test_restore_v2 | #12 | implementato | SQLite locale | systemd reale | E

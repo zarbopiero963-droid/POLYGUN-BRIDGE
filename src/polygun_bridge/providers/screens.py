@@ -115,7 +115,12 @@ def page(db, scope, number):
             in (Category.INFO, Category.NAV, Category.CONFIG, Category.OWNER)
             else "—"
         )
+        position = (
+            "—"
+            if row["keyboard"] is None
+            else f"{row['keyboard']}.{row['row_no']}.{row['col_no']}"
+        )
         lines.append(
-            f"{row['keyboard']}.{row['row_no']}.{row['col_no']} {row['menu']} #{row['message_id']} v{row['revision']} {mode} · {row['kind'] or row['shape']} {label} {row['classification'] or ''}"
+            f"{position} {row['menu']} #{row['message_id']} v{row['revision']} {mode} · {row['kind'] or row['shape']} {label} {row['classification'] or ''}"
         )
     return "\n".join(lines) if len(lines) > 1 else "Nessuna osservazione"

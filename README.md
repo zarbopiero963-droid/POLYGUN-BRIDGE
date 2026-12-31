@@ -885,4 +885,12 @@ Le 30 sezioni precedenti restano il riferimento funzionale. POLYGUN-BRIDGE suppo
 - [Procedura di integrazione](docs/PROVIDER_INTEGRATION_GUIDE.md)
 - [Matrice dei requisiti](docs/REQUIREMENTS_MATRIX.md) e [roadmap](docs/ROADMAP.md)
 
-Il nuovo schema SQLite è la versione 3. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.
+Lo schema SQLite è alla versione 4. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.
+
+## Catalogo universale dei controlli Telegram
+
+Con il servizio attivo, il registro osserva i messaggi nuovi e modificati dei provider connessi e autorizzati. Nella chat privata del gestionale usare `/providers select polygun`, poi `/inline`. Avanti, Indietro e Aggiorna consultano il catalogo locale. Le schermate mai ricevute restano sconosciute.
+
+Il bridge blocca in modo permanente prelievi, esportazione e rivelazione di chiavi private o frasi di recupero. Nessun comando gestionale può abilitare queste operazioni. L'identificazione di una funzione o la presenza di un'etichetta nota non autorizza un clic. Le operazioni finanziarie rimangono personali.
+
+La release non contiene callback reali approvate. Aprire personalmente la schermata informativa desiderata prima della lettura. I dettagli sono in [architettura](docs/UNIVERSAL_ARCHITECTURE.md) e [mappatura](docs/UNIVERSAL_MAPPING.md).

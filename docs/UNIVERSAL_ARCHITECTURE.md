@@ -5,7 +5,7 @@
 1. Telethon consegna i messaggi delle fonti abilitate. Il registro delle fonti mantiene ID, tipo, formato e stato. La coda comune conserva il messaggio e lo stato della validazione.
 2. Il proprietario sceglie un provider in Aiogram e richiede una consultazione esplicita. Il registro controlla identità, stato globale, pausa locale, capacità e disponibilità. Il limite economico appartiene al provider. La validazione comune richiede importi positivi.
 3. Per un ID della coda SQLite impedisce una seconda consultazione della stessa richiesta per provider e account. Un altro provider può consultarla indipendentemente. Le consultazioni dirette senza ID sono ripetibili. La coda resta comune e lo storico delle consultazioni è separato.
-4. Ogni adattatore ha un solo invio in corso e un timeout proprio. La connessione iniziale viene tentata al massimo tre volte per errori di rete con attese di 0, 1 e 3 secondi. Dopo un timeout di lettura serve una riattivazione esplicita. Nessun reinvio automatico della consultazione.
+4. Ogni adattatore ha un solo invio in corso e un timeout proprio. La connessione iniziale viene tentata al massimo tre volte per errori di rete con attese di 0, 1 e 3 secondi. Dopo un timeout il registro pianifica una riconnessione limitata per il singolo provider. La scadenza FloodWait persiste per peer. Il comando on attende la nuova connessione e restituisce lo stato risultante. Nessun reinvio automatico della consultazione.
 5. Il registro salva le risposte validate, marca come unknown quelle non riconosciute e sospende le richieste interrotte. Al riavvio le operazioni pending diventano suspended. Un arresto non ritira messaggi già consegnati.
 
 ## Confini di fiducia
@@ -17,3 +17,13 @@ BRIDGE_PROVIDERS nel file locale protetto elenca le factory abilitate, separate 
 ## Migrazione
 
 La v3 aggiunge provider_accounts, mappings, snapshots e consultations con chiavi esterne e trigger di audit. I dati precedenti rimangono nelle tabelle originali. Le risposte storiche prive di account non vengono attribuite arbitrariamente. Il nuovo storico interroga le consultazioni separate. Il ripristino di un archivio v2 migra la copia temporanea. La configurazione e la sessione restano separate. La ripresa richiede attivazione dei provider e sblocco globale. Verificare su copia prima dell'uso su Linux.
+
+## Catalogo inline e sicurezza
+
+La migrazione 4 crea screens e controls senza eliminare le tabelle precedenti. Il ripristino migra le copie di schema 2 e 3 prima della pubblicazione in pausa. Ogni schermata ha un riferimento esterno alla versione di mappatura del provider e dell'account. Il registro filtra il peer, la connessione, la pausa individuale e l'arresto globale. Il catalogo rifiuta mittenti diversi dal peer, messaggi uscenti, inoltri e messaggi tramite altri bot. Il runtime osserva NewMessage e MessageEdited. Il lettore può inoltre censire l'ultima schermata richiesta esplicitamente.
+
+Il catalogo non dispone del client necessario per inviare richieste. Unica sede del clic applicativo è security/inline.py. La politica richiede contemporaneamente callback, categoria informativa o di navigazione e corrispondenza esatta con un vincolo revisionato di provider, peer, versione, menu, azione, testo e impronta dei byte. Le esclusioni esplicite precedono la verifica del vincolo. URL, input, configurazioni, operazioni finanziarie, richieste di password e voci sconosciute restano senza esecuzione. Nessuna approvazione si apprende automaticamente dalle osservazioni.
+
+Il riconoscimento linguistico è parziale. Un'etichetta in una lingua ignota può rimanere sconosciuta. Il blocco predefinito vale anche in quel caso. La tabella di approvazione in produzione è vuota. I test autorizzano una callback sintetica nel solo processo pytest. Le policy non sono modificabili da Telegram. Gli adattatori sono codice fidato nel processo. Prima di accettarne uno nuovo verificare che non effettui chiamate dirette al di fuori della politica.
+
+Le risposte sensibili non devono essere richieste. Telethon consegna gli aggiornamenti della sessione in memoria prima del filtro applicativo. Il catalogo non salva corpi testuali, URL o callback in chiaro e omette etichette sospette. Non usare fonti che contengono segreti. I filtri euristici non possono garantire il riconoscimento di ogni possibile segreto arbitrario né cancellano dati storici.

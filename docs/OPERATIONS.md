@@ -65,3 +65,11 @@ Se fallisce l'avvio, il processo candidato deve essere fermo prima del ripristin
 Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
 
 Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Le voci Backup e ripristino e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.
+
+## Consultazione del catalogo
+
+1. Nella chat privata verificare /connections. Con /providers on polygun si avvia la connessione e se ne riceve lo stato.
+2. Scegliere /providers select polygun e verificare /status. La pausa e l'arresto di emergenza sospendono le nuove osservazioni.
+3. Aprire personalmente nel provider la schermata informativa. Non aprire pagine di esportazione o prelievo.
+4. Usare /inline oppure /inline 2 per consultare le pagine locali. I pulsanti locali non modificano la schermata del provider. Le coordinate sono tastiera.riga.colonna.
+5. Richiedere la lettura del dato visibile. Se non riconosciuto, il risultato resta incerto. Nessuna procedura gestionale consente di autorizzare callback o di inviare dati ai campi di input.
