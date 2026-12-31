@@ -2,20 +2,22 @@
 
 import asyncio
 import json
-from datetime import datetime, UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
+
 import pytest
-from telethon.tl.types import Message, PeerUser
 from telethon.errors import FloodWaitError
-from polygun_bridge.runtime import boot
-from polygun_bridge.database.store import Database
-from polygun_bridge.polygun.response import extract
-from polygun_bridge.polygun.live import Reader
-from polygun_bridge.polygun.catalog import MenuMismatch
-from polygun_bridge.providers import configured
-from polygun_bridge.notifications.delivery import Delivery
+from telethon.tl.types import Message, PeerUser
+
 from polygun_bridge.cli import main
+from polygun_bridge.database.store import Database
+from polygun_bridge.notifications.delivery import Delivery
+from polygun_bridge.polygun.catalog import MenuMismatch
+from polygun_bridge.polygun.live import Reader
+from polygun_bridge.polygun.response import extract
+from polygun_bridge.providers import configured
+from polygun_bridge.runtime import boot
 from scripts.activate import activate
 
 URL = "https://polymarket.com/event/test"
@@ -210,6 +212,7 @@ def test_direct_reply_rejected(router):
 
 def test_production_no_fakes():
     from pathlib import Path
+
     import polygun_bridge
 
     for file in Path(polygun_bridge.__file__).parent.rglob("*.py"):
@@ -222,7 +225,9 @@ def test_production_no_fakes():
 def test_runtime_to_private_dispatcher(router, monkeypatch):
     """Actual dispatcher, models, SQL and registry, both network transports mocked."""
     from aiogram import Bot, Dispatcher
-    from aiogram.types import Message as AiogramMessage, Update, Chat, User
+    from aiogram.types import Chat, Update, User
+    from aiogram.types import Message as AiogramMessage
+
     from polygun_bridge import runtime
 
     router.handle(1, "/sources add -42 public_channel demo")
@@ -278,9 +283,10 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
 
 
 def test_notification_retry(router, monkeypatch):
+    import time
+
     from aiogram.exceptions import TelegramRetryAfter
     from aiogram.methods import SendMessage
-    import time
 
     limited = TelegramRetryAfter(
         method=SendMessage(chat_id=1, text="test"), message="wait", retry_after=5

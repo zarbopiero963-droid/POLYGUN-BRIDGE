@@ -2,7 +2,8 @@
 
 import json
 from hashlib import sha256
-from ..security.inline import describe, Category
+
+from ..security.inline import Category, describe
 
 
 def digest(value):

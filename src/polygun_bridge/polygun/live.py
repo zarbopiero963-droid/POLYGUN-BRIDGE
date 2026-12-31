@@ -1,17 +1,16 @@
 """Owner-initiated read-only navigation. Never click by fuzzy text."""
 
 import asyncio
-from telethon import events
-from .response import market_links, extract
-from .wait import check_wait, defer
 
+from telethon import events
 from telethon.errors import FloodWaitError
 
 from polygun_bridge.parsers.messages import valid_market
 
-from .catalog import INFO_ACTIONS, MenuMismatch, DOCUMENTED_BUTTONS
-from .catalog import RULES
 from ..security.inline import press, prohibited, sensitive
+from .catalog import INFO_ACTIONS, RULES, MenuMismatch
+from .response import extract, market_links
+from .wait import check_wait, defer
 
 
 class Reader:

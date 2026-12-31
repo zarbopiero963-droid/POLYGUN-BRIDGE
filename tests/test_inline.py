@@ -1,18 +1,19 @@
 import asyncio
 import time
+from hashlib import sha256
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-from hashlib import sha256
+
 import pytest
 from telethon import Button
 from telethon.tl.custom.messagebutton import MessageButton
-from polygun_bridge.security import inline
+
+from polygun_bridge.database.store import Database
 from polygun_bridge.polygun.catalog import RULES
 from polygun_bridge.providers import configured
-from polygun_bridge.providers.base import Manifest, Capability, State, Evidence, Result
-from polygun_bridge.providers.registry import Registry
-from polygun_bridge.database.store import Database
+from polygun_bridge.providers.base import Capability, Evidence, Manifest, Result, State
 from polygun_bridge.runtime import boot
+from polygun_bridge.security import inline
 
 
 def control(text, data=b"sample", url=None):
@@ -205,8 +206,10 @@ def test_extra_read_view(reg):
 
 
 def test_local_pagination(reg, monkeypatch):
-    from aiogram.types import Update, Message, Chat, User, CallbackQuery
     from datetime import UTC, datetime
+
+    from aiogram.types import CallbackQuery, Chat, Message, Update, User
+
     from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
     from polygun_bridge.management_bot.commands import ManagementRouter
 
@@ -365,8 +368,10 @@ def test_on_during_flood(reg):
 
 
 def test_local_history_callback(reg, monkeypatch):
-    from aiogram.types import Update, Message, Chat, User, CallbackQuery
     from datetime import UTC, datetime
+
+    from aiogram.types import CallbackQuery, Chat, Message, Update, User
+
     from polygun_bridge.management_bot.aiogram_bind import (
         build_dispatcher,
         history_links,

@@ -1,16 +1,16 @@
-from decimal import Decimal
-import re
-import time
-from ..security.inline import prohibited
-from .screens import page
-
 """One owner, independent adapter lifecycles and scoped receipts."""
 
 import asyncio
+import re
+import time
 from dataclasses import dataclass
-from ..mapping import save, normalize
+from decimal import Decimal
+
+from ..mapping import normalize, save
 from ..security.access import assert_owner
-from .base import Adapter, State, Result
+from ..security.inline import prohibited
+from .base import Adapter, Result, State
+from .screens import page
 
 
 @dataclass
@@ -99,7 +99,7 @@ class Registry:
                 if self.notify:
                     await self.notify("auth_error")
                 return
-            except Exception:
+            except Exception:  # noqa: BLE001 - isolate adapter failures without logging provider data
                 deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
                 slot.retry_at = deadline if deadline > time.time() else 0
                 slot.failures += 1

@@ -1,8 +1,7 @@
 import asyncio
 import logging
-import sqlite3
-from .notifications.delivery import Delivery
 import os
+import sqlite3
 from pathlib import Path
 
 from telethon import events
@@ -12,8 +11,9 @@ from .core.service import BridgeService
 from .database.store import Database
 from .management_bot.aiogram_bind import build_dispatcher
 from .management_bot.commands import ManagementRouter
-from .providers import configured
 from .monitoring.host import snapshot
+from .notifications.delivery import Delivery
+from .providers import configured
 from .queue.intake import Intake
 from .telegram.receiver import build_telethon_client
 from .telegram.wiring import assert_session_private, network_allowed
@@ -229,7 +229,7 @@ def main():
             db.close()
         if restart:
             raise SystemExit(75)
-    except Exception:
+    except Exception:  # noqa: BLE001 - suppress sensitive tracebacks at the service boundary
         log.error("runtime_failure")
         raise SystemExit(1) from None
 

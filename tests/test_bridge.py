@@ -222,6 +222,7 @@ def test_scripts():
 
 def test_fees():
     from decimal import Decimal as D
+
     from polygun_bridge.polygun.fees import support_fee
 
     assert support_fee(D("1.10"), D(".90"), buy=True) == D(".011")
@@ -252,6 +253,7 @@ def test_migration(router):
 
 def test_log():
     import logging
+
     from polygun_bridge.core.logging_setup import JsonFormatter, SecretRedactingFilter
 
     record = logging.makeLogRecord({"msg": "otp=synthetic password=example"})
@@ -424,7 +426,8 @@ def test_offline_default(monkeypatch):
 
 
 def test_dispatcher_private_messages(router, monkeypatch):
-    from aiogram.types import Message, Update, Chat, User
+    from aiogram.types import Chat, Message, Update, User
+
     from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
 
     async def simulate():

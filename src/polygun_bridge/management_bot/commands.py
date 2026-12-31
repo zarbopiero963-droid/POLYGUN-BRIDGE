@@ -1,12 +1,12 @@
-from pathlib import Path
 import re
 import sqlite3
 from dataclasses import asdict
+from pathlib import Path
 
 from polygun_bridge.monitoring.host import snapshot
 from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
-from polygun_bridge.security.access import assert_owner
 from polygun_bridge.providers.history import browse
+from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {

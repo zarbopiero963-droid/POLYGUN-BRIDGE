@@ -3,8 +3,11 @@
 import asyncio
 import json
 import logging
+import sqlite3
 import time
-from aiogram.exceptions import TelegramRetryAfter
+
+from aiogram.exceptions import ClientDecodeError, TelegramAPIError, TelegramRetryAfter
+
 from .prefs import EVENTS
 
 log = logging.getLogger("polygun_bridge")
@@ -42,7 +45,7 @@ class Delivery:
                         self.persist()
                     return
                 await self.send(key)
-            except Exception:
+            except (TelegramAPIError, ClientDecodeError, OSError, sqlite3.Error):
                 log.warning("notification_failure")
 
     async def send(self, key):
@@ -66,5 +69,5 @@ class Delivery:
                 self.persist()
                 if enabled:
                     await self.send(key)
-            except Exception:
+            except (TelegramAPIError, ClientDecodeError, OSError, sqlite3.Error):
                 log.warning("notification_failure")

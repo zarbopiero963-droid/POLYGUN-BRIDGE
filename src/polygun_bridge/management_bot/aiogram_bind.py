@@ -1,9 +1,14 @@
-from datetime import datetime, UTC
+import re
+from datetime import UTC, datetime
+
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
-import re
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
 
 from .commands import COMMANDS, INFO, MENU
 
@@ -163,7 +168,7 @@ def build_dispatcher(router, token, reader=None):
                         )
                         else "polygun_reply"
                     )
-            except Exception:
+            except Exception:  # noqa: BLE001 - never return raw adapter failures to Telegram
                 result = "Consultazione non confermata. Controlla la chat originale."
         else:
             result = router.handle(actor, text)
