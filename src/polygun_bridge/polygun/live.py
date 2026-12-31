@@ -2,6 +2,7 @@
 
 import asyncio
 from telethon import events
+from .response import market_links, extract
 from .wait import check_wait, defer
 
 from telethon.errors import FloodWaitError
@@ -52,13 +53,19 @@ class Reader:
                 self.check()
                 sent = await conv.send_message(url, link_preview=False)
                 reply = await conv.get_response(sent)
-                if (
-                    getattr(reply, "reply_to_msg_id", None) != sent.id
-                    or reply.id <= sent.id
+                if reply.id <= sent.id or (
+                    reply.reply_to_msg_id != sent.id
+                    and (
+                        reply.reply_to_msg_id is not None
+                        or market_links(reply) != [url]
+                    )
                 ):
                     raise MenuMismatch
             else:
-                last = (await self.client.get_messages(self.peer, limit=1))[0]
+                messages = await self.client.get_messages(self.peer, limit=1)
+                if not messages:
+                    raise MenuMismatch
+                last = messages[0]
                 if last.out or last.sender_id != self.peer.id:
                     raise MenuMismatch
                 buttons = [
@@ -80,7 +87,15 @@ class Reader:
                     raise MenuMismatch
                 self.check()
                 button = buttons[labels.index(INFO_ACTIONS[cmd[1:]])]
-                reply = await self.callback_reply(conv, last, button)
+                # Prefer already visible dashboard aggregates over additional interactions.
+                if (
+                    cmd in ("/balance", "/orders")
+                    and getattr(last, "raw_text", None)
+                    and extract(cmd[1:], last)
+                ):
+                    reply = last
+                else:
+                    reply = await self.callback_reply(conv, last, button)
             if reply.sender_id != self.peer.id or not reply.raw_text or reply.out:
                 raise MenuMismatch
             if reply.chat_id != self.peer.id or reply.fwd_from or reply.via_bot_id:

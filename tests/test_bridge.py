@@ -181,6 +181,8 @@ def test_consult(router, failure):
             out=False,
             raw_text="synthetic",
             id=2,
+            entities=[],
+            buttons=[],
             reply_to_msg_id=1,
             chat_id=7,
             fwd_from=None,
@@ -213,7 +215,7 @@ def test_consult(router, failure):
 
 
 def test_scripts():
-    for name in ("install", "update", "backup"):
+    for name in ("install", "update", "backup", "stage", "tls"):
         subprocess.run(["sh", "-n", f"scripts/{name}.sh"], check=True)
 
 

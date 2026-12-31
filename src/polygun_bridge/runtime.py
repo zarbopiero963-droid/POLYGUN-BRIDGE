@@ -66,6 +66,10 @@ async def run(router):
             await notify("auth_error")
             raise PermissionError
         await bot.get_me()
+        if not router.db.integrity_ok():
+            raise sqlite3.DatabaseError
+        if not registry.slots and registry.unavailable:
+            configure_logging().warning("provider_configuration_unavailable")
         peers = {s.adapter.manifest.telegram_id for s in registry.slots.values()}
         router.connected = client.is_connected
         intake = Intake(router.db, router.sources)
@@ -88,6 +92,16 @@ async def run(router):
             connected = True
             counter = 0
             while True:
+                staged = Path("/opt/polygun-bridge/candidate.sha")
+                if staged.is_file():
+                    sha = staged.read_text().strip()
+                    if (
+                        len(sha) == 40
+                        and all(c in "0123456789abcdef" for c in sha)
+                        and router.db.get_setting("notified_update") != sha
+                    ):
+                        await notify("update_available")
+                        router.db.set_setting("notified_update", sha)
                 online = client.is_connected()
                 if online != connected:
                     await notify(

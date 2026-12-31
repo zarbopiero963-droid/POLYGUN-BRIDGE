@@ -1,10 +1,10 @@
 import json
 from uuid import uuid5, NAMESPACE_URL
 from pydantic import TypeAdapter
-from .models import Market, AccountRecord, Statement
+from .models import Market, AccountRecord, Statement, MarketList
 from .parsers.messages import unique
 
-schema = TypeAdapter(Market | AccountRecord | Statement)
+schema = TypeAdapter(Market | AccountRecord | Statement | MarketList)
 
 
 def normalize(raw: str):
@@ -36,7 +36,7 @@ def save(db, scope, raw, version, expected=None):
         expected
         and record.kind
         not in {
-            "/markets": ("market", "event"),
+            "/markets": ("market", "event", "market_list"),
             "/balance": ("balance",),
             "/portfolio": ("position", "history", "portfolio_summary"),
             "/orders": ("order", "orders_summary"),

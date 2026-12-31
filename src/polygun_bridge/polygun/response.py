@@ -25,10 +25,34 @@ KINDS = {
 NUMBER = re.compile(r"(-?)(\$?)([0-9]+(?:\.[0-9]+)?)(?:\s*(USD|¢))?")
 
 
+def market_links(message):
+    links = set(re.findall(r"https://[^\s]+", message.raw_text or ""))
+    links.update(getattr(entity, "url", None) for entity in message.entities or [])
+    links.update(
+        getattr(button, "url", None) for row in message.buttons or [] for button in row
+    )
+    return sorted(link for link in links if valid_market(link))
+
+
 def extract(action, message, url=None):
     text = message.raw_text
     timestamp = message.edit_date or message.date
     fields = {}
+    if action == "markets":
+        links = market_links(message)
+        if url is None:
+            if not links:
+                return None
+            return json.dumps(
+                dict(
+                    kind="market_list",
+                    original_id=str(message.id),
+                    updated_at=timestamp.isoformat(),
+                    urls=links,
+                )
+            )
+        if links and links != [url]:
+            return None
     for line in text.splitlines():
         label, sep, value = line.strip().partition(":")
         field = LABELS[action].get(label.strip())

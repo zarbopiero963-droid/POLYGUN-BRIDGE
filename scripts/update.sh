@@ -16,3 +16,6 @@ chmod 755 "$release"
 "$release/bin/python" -m pip install .
 "$release/bin/python" -m pip check
 "$prefix/current/bin/python" -I scripts/activate.py "$release"
+if [ -f "$prefix/candidate.sha" ] && [ "$(cat "$prefix/candidate.sha")" = "$1" ]; then
+    rm "$prefix/candidate.sha"
+fi

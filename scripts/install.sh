@@ -36,3 +36,11 @@ install -m 644 scripts/backup.sh "$prefix/"
 install -m 644 deploy/polygun-bridge-backup.* /etc/systemd/system/
 systemctl daemon-reload
 echo "Installed offline. Configure locally before enable."
+{
+    echo "OS=$ID-$VERSION_ID"
+    "$release/bin/python" --version
+    "$release/bin/polygun-bridge" --version
+    stat -c '%U %a %n' "$data" "$data/bridge.sqlite" "$envfile" /etc/polygun-bridge/archive.key
+    echo "Service installed. Login, startup and restart pending."
+} > /etc/polygun-bridge/install.report
+chmod 600 /etc/polygun-bridge/install.report

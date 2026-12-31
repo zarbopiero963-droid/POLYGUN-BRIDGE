@@ -708,3 +708,14 @@ U12 | 8 | UUID, separazione e deduplicazione | mapping.py, database/v3.py | scop
 U13 | 8 | Migrazione, backup e ripristino in pausa | security/archive.py | restore, restore_v2 | #8 | implementato | sintetica | VM da provare | E
 U14 | 9 | Timeout, arresto individuale e globale | providers/registry.py | isolation, stop_inflight, guards | #8 | parziale | sintetica | sessione comune | B/E
 U15 | 10–14 | Guida di estensione e continuità | docs/PROVIDER_INTEGRATION_GUIDE.md | test_universal.py | #8 | documentato | sintetica | revisione indipendente | E
+
+## Revisione operativa #9
+
+ID | README | Requisito | File | Test | PR | Implementazione | Verifica | Limite | Residuo
+---|---|---|---|---|---|---|---|---|---
+L01 | 4,7 | Trasporto autentico e rimozione simulatori | runtime.py, polygun/live.py | test_production_no_fakes | #10 | collegato | statica | rete spenta | B/C
+L02 | 7,10 | Risposte e modifiche correlate, risultati privati | polygun/response.py, providers/registry.py | test_edited_dashboard, test_telethon_message | #10 | parziale | sintetica | singole posizioni e ordini | C
+L03 | 13 | Attesa persistente | polygun/wait.py | test_flood_reopen | #10 | implementato | sintetica | peer Telethon | B
+L04 | 11 | Preferenze e invio | notifications/delivery.py | test_notifications | #10 | collegato | sintetica | consegna best effort | B
+L05 | 21 | Installazione TLS | scripts/tls.sh | container Debian e Ubuntu | #10 | implementato | HTTPS | systemctl simulato | E
+L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | #10 | implementato | simulazione | controllo iniziale | E

@@ -2,7 +2,9 @@
 
 Il runtime richiede attivazione locale. Telethon riceve eventi e Aiogram gestisce il proprietario esclusivamente in privato. Il database SQLite locale contiene messaggi in chiaro. Usare un volume protetto e autorizzare solo fonti pertinenti. La transazione di intake serializza il controllo e la registrazione. Per fonte, stesso ID o stesso contenuto comportano scarto anche a distanza di tempo. Messaggi con più URL o oltre un'ora vengono sospesi. Il parser conserva campi JSON piatti e righe chiave-valore. L'accettazione indica un link consultabile, senza attestare la correttezza semantica del pronostico.
 
-Una richiesta informativa per volta, timeout complessivo 25 secondi, attesa FloodWait in memoria, riconnessioni Telethon limitate. Il gestionale non inoltra il corpo delle risposte. La corrispondenza dei pulsanti è restrittiva, senza euristiche sulle emoji. Un messaggio dello stesso bot può essere estraneo alla richiesta. Lo stato received non certifica la risposta. Mancano correlazione robusta con le modifiche, estrazione di prezzi e saldi, verifica H24 e copertura completa degli eventi. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
+Una richiesta informativa per provider alla volta. Il limite complessivo del lettore è 25 secondi. Il termine FloodWait del peer è persistente in SQLite. Il trasporto condiviso e il processo restano punti comuni di guasto. Le notifiche sono best effort e il RetryAfter del gestionale resta in memoria.
+
+Il gestionale restituisce i valori estratti in privato. La mappatura 2 accetta solo un sottoinsieme di etichette documentate ed esplicitamente valorizzate. Nessuna garanzia che la grafica Telegram reale adotti il separatore e le unità riconosciute. Una modifica concorrente dello stesso messaggio può rimanere ambigua. Le risposte non riconosciute sono escluse dagli snapshot. I prezzi non sono prezzi garantiti di esecuzione. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
 
 ## Fonti economiche
 

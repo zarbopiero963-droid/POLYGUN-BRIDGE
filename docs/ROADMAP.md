@@ -32,3 +32,9 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 2. Verificare su VM la migrazione 2→3, il ripristino, le rotazioni di configurazione e gli arresti durante consultazioni simultanee. Estendere audit e collaudo H24 con #6.
 3. Proseguire con #5 solo dopo la fase offline. Verificare le mappature PolyGun insieme al proprietario prima di interpretare le schermate.
 4. Rivalutare PolyCopy solo quando saranno disponibili riscontri e documentazione adeguati. Nessuna attivazione automatica.
+
+## Integrazione operativa · #9 e PR #10
+
+1. Riesaminare il delta #4 → #8 → #10, nell'ordine delle basi. La PR #1 condivide due file con il branch iniziale. Prima dell'integrazione riconciliare il testo di SECURITY.md sulla cifratura e preservare le esclusioni Git.
+2. Dopo approvazione indipendente dei singoli SHA, integrare le dipendenze in ordine e far riesaminare una PR complessiva dal ramo di sviluppo verso main aggiornato. Rieseguire CI su ogni SHA risultante. Non assumere che la revisione di una base copra i commit successivi.
+3. Provare gli aggiornamenti su systemd reale e verificare i casi #5 e #6. Conservare localmente i dati reali. Completare il dettaglio delle singole posizioni e degli ordini solo su formati verificati.

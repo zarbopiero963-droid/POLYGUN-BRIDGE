@@ -101,3 +101,8 @@ class Statement(Record):
         elif not aggregate or self.locked is not None:
             raise ValueError("invalid portfolio aggregate")
         return self
+
+
+class MarketList(Record):
+    kind: Literal["market_list"]
+    urls: list[HttpUrl] = Field(min_length=1, max_length=100)

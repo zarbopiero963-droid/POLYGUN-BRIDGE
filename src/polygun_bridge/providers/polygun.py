@@ -53,7 +53,7 @@ class Provider:
                 self.service.owner_id,
                 "/" + action + (" " + argument if argument else ""),
             )
-        except MenuMismatch:
+        except (MenuMismatch, ValueError):
             return Result(state="changed")
         try:
             payload = extract(action, reply, argument)
