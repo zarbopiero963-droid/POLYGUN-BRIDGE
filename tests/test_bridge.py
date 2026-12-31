@@ -279,3 +279,121 @@ def test_config(tmp_path):
     assert (tmp_path / "out").read_text() == "OFFLINE=1"
     with pytest.raises(ValueError):
         restore(dest, tmp_path / "other", key)
+
+
+def test_thresholds(router):
+    router.handle(1, "/settings min_ram_mb 64")
+    router.handle(1, "/settings min_ram_mb -1")
+    assert router.thresholds()["min_free_ram"] == 64 * 1048576
+
+
+def test_runtime(router, monkeypatch):
+    from polygun_bridge import runtime
+
+    async def simulate():
+        client = MagicMock()
+        client.connect = AsyncMock()
+        client.disconnect = AsyncMock()
+        client.is_user_authorized = AsyncMock(return_value=True)
+        client.get_me = AsyncMock(return_value=NS(id=1))
+        client.get_entity = AsyncMock(
+            return_value=NS(id=7, username="synthetic", bot=True)
+        )
+        client.disconnected = asyncio.Future()
+        handlers = []
+        client.on.side_effect = lambda _: handlers.append
+        bot = NS(id=8, send_message=AsyncMock(), session=NS(close=AsyncMock()))
+
+        async def poll(*args, **kw):
+            for chat in (-42, -42, -43, 777000):
+                await handlers[0](
+                    NS(
+                        chat_id=chat,
+                        id=1,
+                        out=False,
+                        date=datetime.now(UTC),
+                        raw_text=URL,
+                    )
+                )
+
+        monkeypatch.setattr(runtime, "client_from_env", lambda: client)
+        monkeypatch.setattr(
+            runtime, "build_dispatcher", lambda *a: (bot, NS(start_polling=poll))
+        )
+        monkeypatch.setenv("POLYGUN_BOT_ID", "7")
+        monkeypatch.setenv("POLYGUN_BOT_USERNAME", "synthetic")
+        monkeypatch.setenv("MANAGEMENT_BOT_TOKEN", "offline")
+        assert not await runtime.run(router)
+        assert router.db.execute("SELECT COUNT(*) FROM requests").fetchone()[0] == 1
+        client.disconnect.assert_awaited_once()
+        bot.session.close.assert_awaited_once()
+
+    asyncio.run(simulate())
+
+
+def test_matrix():
+    import re
+    from pathlib import Path
+
+    lines = Path("docs/REQUIREMENTS_MATRIX.md").read_text().splitlines()
+    rows = [line.split(" | ") for line in lines if re.match(r"^R\d+\.", line)]
+    assert {int(r[1]) for r in rows} == set(range(1, 31))
+    assert len({r[0] for r in rows}) == len(rows)
+    assert all(len(r) == 10 and all(r) for r in rows)
+
+
+def test_session_security(tmp_path, monkeypatch):
+    from polygun_bridge.runtime import client_from_env
+
+    path = tmp_path / "test.session"
+    path.touch()
+    path.chmod(0o644)
+    monkeypatch.setenv("TELEGRAM_SESSION_PATH", str(path))
+    with pytest.raises(PermissionError):
+        client_from_env()
+
+
+def test_offline_default(monkeypatch):
+    from polygun_bridge import runtime
+
+    monkeypatch.delenv("POLYGUN_ENABLE_NETWORK", raising=False)
+    monkeypatch.setattr(
+        runtime, "client_from_env", lambda: pytest.fail("unexpected network")
+    )
+    runtime.main()
+
+
+def test_dispatcher_private_messages(router, monkeypatch):
+    from aiogram.types import Message, Update, Chat, User
+    from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
+
+    async def simulate():
+        answer = AsyncMock()
+        monkeypatch.setattr(Message, "answer", answer)
+        bot, dp = build_dispatcher(router, "1:" + "offline")
+        try:
+
+            async def send(user, kind, cmd, age=0):
+                msg = Message(
+                    message_id=7,
+                    date=datetime.now(UTC) - timedelta(seconds=age),
+                    chat=Chat(id=user, type=kind),
+                    from_user=User(id=user, is_bot=False, first_name="test"),
+                    text=cmd,
+                )
+                await dp.feed_update(bot, Update(update_id=1, message=msg))
+
+            await send(2, "private", "/stop")
+            await send(1, "group", "/stop")
+            answer.assert_not_awaited()
+            await send(1, "private", "/stop")
+            await send(1, "private", "/clear", 3600)
+            assert router.service.status()["emergency_stop"]
+            await send(1, "private", "/clear")
+            assert router.service.status()["paused"]
+            assert not router.service.status()["emergency_stop"]
+            assert answer.await_count == 2
+        finally:
+            await bot.session.close()
+
+    asyncio.run(simulate())

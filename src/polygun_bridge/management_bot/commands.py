@@ -42,6 +42,7 @@ class ManagementRouter:
         self.sources = SourceRegistry(self.db)
         self.prefs = NotificationPrefs(self.db)
         self.restart = False
+        self.connected = lambda: False
 
     def handle(self, actor, text):
         s = self.service
@@ -56,7 +57,14 @@ class ManagementRouter:
             if cmd == "/version":
                 return s.status()["version"]
             if cmd == "/system":
-                return str(asdict(snapshot()))
+                return str(
+                    {
+                        **asdict(snapshot()),
+                        "telegram": self.connected(),
+                        "sqlite": self.db.integrity_ok(),
+                        **s.status(),
+                    }
+                )
             if cmd == "/pause":
                 s.pause(actor)
             elif cmd == "/resume":
@@ -71,7 +79,17 @@ class ManagementRouter:
                 return "Solo proprietario. /stop blocca, /clear sblocca in pausa, /resume riprende."
             elif cmd == "/sources":
                 return self.manage(args)
-            elif cmd in ("/notify", "/settings"):
+            elif cmd == "/settings":
+                if args:
+                    key, amount = args
+                    if (
+                        key not in ("min_ram_mb", "min_disk_mb")
+                        or not 1 <= int(amount) <= 1000000
+                    ):
+                        raise ValueError
+                    self.db.set_setting(key, str(int(amount)))
+                return "/settings min_ram_mb|min_disk_mb MB\n" + str(self.thresholds())
+            elif cmd == "/notify":
                 if args:
                     key, value = args
                     self.prefs.set_enabled(key, {"on": True, "off": False}[value])
@@ -94,6 +112,12 @@ class ManagementRouter:
         except (ValueError, KeyError, PermissionError, sqlite3.IntegrityError):
             self.db._conn.rollback()
             return "Operazione rifiutata"
+
+    def thresholds(self):
+        return {
+            "min_free_disk": int(self.db.get_setting("min_disk_mb", "512")) * 1048576,
+            "min_free_ram": int(self.db.get_setting("min_ram_mb", "128")) * 1048576,
+        }
 
     def manage(self, args):
         r = self.sources

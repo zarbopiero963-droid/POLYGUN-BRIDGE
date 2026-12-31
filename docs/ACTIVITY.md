@@ -1,3 +1,5 @@
+> Registro storico precedente. Per i risultati riproducibili consultare ROADMAP.md e REQUIREMENTS_MATRIX.md.
+
 # Activity log
 
 | ID | Requirement | State |

@@ -1,12 +1,20 @@
-# Technical limitations (this build)
+# Manuale tecnico e limiti
 
-1. pytest for this commit was executed on CPython 3.10.22 in the development sandbox. GitHub Actions is the Python 3.12 run, on ubuntu-24.04. A local pass is not a 3.12 pass.
-2. Telethon and Aiogram are declared dependencies. Unit tests do not import them and do not open sockets.
-3. PolyGun has no developer API. Coded button labels are only: Search Markets, Portfolio, Limit Orders, Wallet, Community Chat, Refresh, Referrals, Settings, Help and FAQs.
-4. place_order always raises LiveTradeRefused.
-5. Backups are unencrypted SQLite copies.
-6. scripts/install.sh was not executed. This sandbox is not Debian 12 or Ubuntu 24.04 with systemd.
-7. PR 1 is still open. This branch repeats gitignore and SECURITY.md. A trivial conflict is possible.
-8. The repository is public while the README describes personal use. Making it private is an owner setting.
-9. No load test. Hardware figures in README section 18 stay indicative.
-10. Fee numbers are support-communicated and documented as mutable.
+Il runtime richiede attivazione locale. Telethon riceve eventi e Aiogram gestisce il proprietario esclusivamente in privato. Il database SQLite locale contiene messaggi in chiaro. Usare un volume protetto e autorizzare solo fonti pertinenti. La transazione di intake serializza il controllo e la registrazione. Per fonte, stesso ID o stesso contenuto comportano scarto anche a distanza di tempo. Messaggi con più URL o oltre un'ora vengono sospesi. Il parser conserva campi JSON piatti e righe chiave-valore. L'accettazione indica un link consultabile, senza attestare la correttezza semantica del pronostico.
+
+Una richiesta informativa per volta, timeout complessivo 25 secondi, attesa FloodWait in memoria, riconnessioni Telethon limitate. Il gestionale non inoltra il corpo delle risposte. La corrispondenza dei pulsanti è restrittiva, senza euristiche sulle emoji. Un messaggio dello stesso bot può essere estraneo alla richiesta. Lo stato received non certifica la risposta. Mancano correlazione robusta con le modifiche, estrazione di prezzi e saldi, verifica H24 e copertura completa degli eventi. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
+
+## Fonti economiche
+
+[Indice PolyGun](https://polygun.gitbook.io/polygun-docs/llms.txt), Quick Start, FAQ, Navigating, Buying Positions, Trading Mode, Trade Threshold, Wallet, Managing your Portfolio, [Dynamic Fees](https://polygun.gitbook.io/polygun-docs/telegram-bot-user-guide/dynamic-fees) e [Slippage Tolerance](https://polygun.gitbook.io/polygun-docs/telegram-bot-user-guide/copy-trading/slippage-tolerance).
+
+Secondo main e #3 il minimo è 1,10 USD, la commissione standard è 1% in acquisto e vendita e quella di acquisto scende sempre allo 0,5% sopra 0,90 USD per share. A 0,90 resta l'1%. Nessun arrotondamento monetario. La documentazione pubblica descrive una curva dinamica senza formula completa. support_fee modella solo lo scenario del supporto. Restano da quantificare costi Polymarket e rete. La profondità del book determina lo slippage. La tolleranza massima configurabile riguarda solo copy trading. Nessun riscontro su fondi reali.
+
+## Riproduzione
+
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install . pytest
+    .venv/bin/python -m pip check
+    .venv/bin/python -m pytest
+
+Su da399ca sono stati installati pacchetti da wheel locali nei container python:3.12-slim-bookworm e ubuntu:24.04 con python3.12-venv. systemctl daemon-reload era simulato. Verificati pip check, backup manuale, proprietari, modi 0600 e uscita network_disabled come polygun. Nessun boot reale. L'archivio Fernet richiede memoria proporzionale al DB. Lo schema 2 aggiunge indici. Il ripristino ammette la versione corrente. La chiave sullo stesso host non protegge da compromissione root.

@@ -11,6 +11,7 @@ from .database.store import Database
 from .management_bot.aiogram_bind import build_dispatcher
 from .management_bot.commands import ManagementRouter
 from .polygun.live import Reader
+from .monitoring.host import snapshot
 from .queue.intake import Intake
 from .telegram.receiver import build_telethon_client
 from .telegram.wiring import assert_session_private, network_allowed
@@ -49,9 +50,10 @@ async def run(router):
     try:
         if not await client.is_user_authorized() or (await client.get_me()).id != owner:
             raise PermissionError
-        peer = await client.get_entity(int(os.environ["POLYGUN_BOT_ID"]))
+        peer = await client.get_entity(os.environ["POLYGUN_BOT_USERNAME"])
         if (
             not peer.bot
+            or peer.id != int(os.environ["POLYGUN_BOT_ID"])
             or peer.username.casefold()
             != os.environ["POLYGUN_BOT_USERNAME"].lstrip("@").casefold()
         ):
@@ -61,6 +63,7 @@ async def run(router):
             os.environ["MANAGEMENT_BOT_TOKEN"],
             Reader(client, peer, router.service),
         )
+        router.connected = client.is_connected
         intake = Intake(router.db, router.sources)
 
         async def notify(key):
@@ -68,7 +71,16 @@ async def run(router):
                 try:
                     await bot.send_message(owner, key)
                 except Exception:
-                    pass
+                    configure_logging().warning("notification_failure")
+
+        async def monitor():
+            previous = []
+            while True:
+                alarms = snapshot().alarms(**router.thresholds())
+                if alarms and alarms != previous:
+                    await notify("vps_resources")
+                previous = alarms
+                await asyncio.sleep(60)
 
         @client.on(events.NewMessage())
         async def receive(event):
@@ -99,10 +111,12 @@ async def run(router):
 
         try:
             await notify("service_start")
+            watchdog = asyncio.create_task(monitor())
             poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
             try:
                 await asyncio.wait(
-                    [poll, client.disconnected], return_when=asyncio.FIRST_COMPLETED
+                    [poll, watchdog, client.disconnected],
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 if not poll.done():
                     await notify("telegram_disconnect")
@@ -110,8 +124,9 @@ async def run(router):
                 await poll
                 return router.restart
             finally:
+                watchdog.cancel()
                 poll.cancel()
-                await asyncio.gather(poll, return_exceptions=True)
+                await asyncio.gather(poll, watchdog, return_exceptions=True)
                 await notify("service_stop")
         finally:
             await bot.session.close()

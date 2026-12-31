@@ -1,3 +1,4 @@
+from datetime import datetime, UTC
 from aiogram import Bot, Dispatcher
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
@@ -32,6 +33,13 @@ def build_dispatcher(router, token, reader=None):
         if not private_owner(message, actor) or not message.text:
             return
         text = MENU.get(message.text, message.text)
+        if (
+            text not in ("/stop", "/emergency", "/pause")
+            and abs((datetime.now(UTC) - message.date).total_seconds()) > 120
+        ):
+            return
+        if message.forward_origin is not None:
+            return
         if text.split()[:1] and text.split()[0] in INFO:
             try:
                 result = await reader.consult(actor, text)

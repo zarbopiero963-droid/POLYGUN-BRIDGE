@@ -1,29 +1,50 @@
-# Operational manual (offline build)
+# Manuale operativo per i collaudi
 
-Live Telegram and PolyGun checks are a later phase with the owner present.
+## Installazione isolata
 
-Supported installer OS strings: debian 12 and ubuntu 24.04.
+Su un host dedicato Debian 12 o Ubuntu 24.04 con systemd, predisporre Python 3.12 con venv, pip e sqlite3 con serialize. Il Python di sistema di Debian 12 non soddisfa il requisito. Conservare l'interprete in un percorso leggibile dall'utente di servizio anche con ProtectHome. Usare un checkout pulito e revisionato. Il nome polygun e le directory del servizio devono essere dedicati.
 
-    sudo sh scripts/install.sh
+    sudo env PYTHON312=/usr/bin/python3.12 sh scripts/install.sh
+    sudoedit /etc/polygun-bridge/bridge.env
 
-The script creates /opt/polygun-bridge, /var/lib/polygun-bridge and /etc/polygun-bridge/bridge.env mode 0600 when missing. It does not enable the service and does not run a Telethon login.
+Adattare il percorso dell'interprete. Il file root 0600 contiene le sole credenziali locali richieste dal modello .env.example. Inserire ID proprietario, dati API personali, token del gestionale e identità verificata del bot PolyGun (username e ID numerico). Mantenere i percorsi predefiniti e POLYGUN_ENABLE_NETWORK=0. Nessuna credenziale in argomenti, commit, log o issue.
 
-Create the service user before enable:
+## Fase autentica futura con il proprietario
 
-    sudo useradd --system --home /var/lib/polygun-bridge --shell /usr/sbin/nologin polygun
-    sudo chown -R polygun:polygun /var/lib/polygun-bridge
+A servizio fermo, l'operatore esegue il login interattivo su terminale privato senza registrazione. Il login apre una connessione indipendentemente dal flag del runtime.
 
-Maintenance, from a checkout:
+    sudo systemd-run --pty --wait --collect -p User=polygun -p UMask=0077 -p EnvironmentFile=/etc/polygun-bridge/bridge.env /opt/polygun-bridge/current/bin/python -m polygun_bridge.login
 
-    PYTHONPATH=src python -m polygun_bridge.cli --version
-    PYTHONPATH=src python -m polygun_bridge.cli init-db ./bridge.sqlite
-    PYTHONPATH=src python -m polygun_bridge.cli backup ./bridge.sqlite ./bridge.sqlite.bak
-    PYTHONPATH=src python -m polygun_bridge.cli restore ./bridge.sqlite.bak ./bridge.sqlite
+Inserire telefono, OTP e 2FA solo sul terminale. Proteggere owner.session come una password. Per revocare, fermare il servizio, terminare la sessione dai dispositivi Telegram, ruotare il token tramite BotFather se compromesso, sostituire i valori locali e ripetere l'accesso. Verificare anche la sicurezza degli archivi precedenti.
 
-Restore forces the service paused and rewrites in-progress requests to suspended.
+Dopo il collaudo concordato impostare POLYGUN_ENABLE_NETWORK=1 nel file protetto. Attivare solo le unità dedicate.
 
-Management commands: /start /help /status /sources /settings /markets /balance /portfolio /orders /history /stats /logs /pause /resume /stop /system /version /emergency
+    sudo systemctl enable --now polygun-bridge.service
+    sudo systemctl status polygun-bridge.service
+    sudo systemctl enable --now polygun-bridge-backup.timer
 
-Only POLYGUN_OWNER_ID is accepted. Market, balance, portfolio and orders return polygun offline until a transport is attached. They do not send orders.
+## Comandi privati del gestionale
 
-/emergency latches intake and reports queued or suspended requests. Orders already open inside PolyGun are not cancelled.
+- /start mostra il menu. /help elenca i comandi. /status, /system e /version mostrano stato e risorse. /restart richiede il riavvio tramite systemd.
+- /sources add ID tipo nome usa ID numerico con segno e nome iniziale senza spazi. Tipi public_group, private_group, public_channel, private_channel, private_chat, bot, saved_messages. Usare /sources rename ID nome, /sources format ID json, /sources off ID, /sources on ID. /sources remove ID revoca logicamente mantenendo lo storico. Usare on per ripristinare.
+- /settings min_disk_mb 512 e /settings min_ram_mb 128 configurano soglie in MiB. /notify elenca le preferenze, /notify duplicate off disabilita un evento.
+- /resume avvia la ricezione, /pause la sospende. /stop e /emergency bloccano localmente. Controllare i pendenti, poi /clear mantiene la pausa fino a /resume. Nessuna cancellazione esterna. Un invio già avvenuto non è revocabile.
+- /history elenca gli ID, /stats i conteggi e /logs i codici. /markets ID consulta un elemento in coda, /markets URL un link diretto. /markets, /balance, /portfolio e /orders richiedono la dashboard PolyGun già visibile. Leggere i risultati nella chat originale. In caso di timeout verificare manualmente prima di ogni nuova consultazione.
+
+## Manutenzione locale come root
+
+    sh /opt/polygun-bridge/backup.sh
+    cd /var/backups/polygun-bridge
+    ls -ld snapshot-*
+
+Il timer usa RETENTION_DAYS=30 modificabile con un override systemd. Custodire separatamente una copia sicura di /etc/polygun-bridge/archive.key. Senza chiave non esiste recupero. Le sessioni non sono archiviate. Per provare un ripristino impostare SNAP al percorso dello snapshot scelto e lavorare come root in una directory privata nuova.
+
+    umask 077
+    cli=/opt/polygun-bridge/current/bin/polygun-bridge
+    key=/etc/polygun-bridge/archive.key
+    "$cli" restore "$SNAP/db.sealed" ./restored.sqlite --key "$key"
+    "$cli" unseal-config "$SNAP/env.sealed" ./restored.env --key "$key"
+
+Le destinazioni devono essere assenti. Prima di sostituire i dati fermare servizio e timer, creare un backup preventivo, verificare integrità e assenza di journal attivi. Controllare la configurazione ripristinata e disabilitare la rete. Installare il DB come polygun e la configurazione come root con modo 0600. Verificare la pausa prima di riattivare. Non ripristinare token revocati.
+
+Dalla versione con layout current, usare sh scripts/update.sh SHA_COMPLETO come root da un checkout dedicato, nuovo e revisionato, senza file estranei. Il controllo offline avviene a servizio fermo. In caso di errore verificare collegamento current, archivio .sealed e stato SQLite prima di avviare manualmente. Il rollback automatico copre eccezioni della migrazione e dell'import. Il riavvio systemd, le modifiche alle unità e le interruzioni improvvise richiedono verifica separata.
