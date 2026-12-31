@@ -10,6 +10,7 @@ from dataclasses import dataclass
 @dataclass
 class HostSnapshot:
     cpu_count: int
+    cpu_percent: float | None
     ram_total_bytes: int | None
     ram_available_bytes: int | None
     disk_total_bytes: int
@@ -25,6 +26,23 @@ class HostSnapshot:
             if self.ram_available_bytes < min_free_ram:
                 found.append("ram")
         return found
+
+
+_previous = None
+
+
+def cpu_usage():
+    global _previous
+    if not os.path.exists("/proc/stat"):
+        return None
+    with open("/proc/stat", encoding="ascii") as f:
+        values = list(map(int, f.readline().split()[1:9]))
+    total, idle = sum(values), sum(values[3:5])
+    prior = _previous or (0, 0)
+    _previous = total, idle
+    if total == prior[0]:
+        return None
+    return round(100 * (1 - (idle - prior[1]) / (total - prior[0])), 1)
 
 
 def snapshot() -> HostSnapshot:
@@ -45,6 +63,7 @@ def snapshot() -> HostSnapshot:
             uptime = float(handle.read().split()[0])
     return HostSnapshot(
         cpu_count=os.cpu_count() or 1,
+        cpu_percent=cpu_usage(),
         ram_total_bytes=ram_total,
         ram_available_bytes=ram_available,
         disk_total_bytes=usage.total,

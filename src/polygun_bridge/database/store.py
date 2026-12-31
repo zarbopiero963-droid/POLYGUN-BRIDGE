@@ -8,7 +8,7 @@ from pathlib import Path
 
 from polygun_bridge import __version__
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -124,17 +124,35 @@ class Database:
         row = self._conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()
-        if row["v"] not in (None, SCHEMA_VERSION):
+        if row["v"] not in (None, 1, SCHEMA_VERSION):
             raise RuntimeError("unsupported schema")
         if row["v"] is None:
             self._conn.execute(
-                "INSERT INTO schema_migrations(version) VALUES (?)", (SCHEMA_VERSION,)
+                "INSERT INTO schema_migrations(version) VALUES (?)", (1,)
             )
             self._conn.execute(
                 "INSERT INTO service_state(id, running, paused, emergency_stop, version) VALUES (1, 0, 0, 0, ?)",
                 (__version__,),
             )
             self._conn.commit()
+
+        if row["v"] in (None, 1):
+            with self._conn:
+                self.execute(
+                    "CREATE INDEX IF NOT EXISTS duplicate_content ON duplicates(source_telegram_id,content_hash)"
+                )
+                self.execute(
+                    "CREATE INDEX IF NOT EXISTS pending_requests ON requests(state)"
+                )
+                self.execute(
+                    "INSERT INTO schema_migrations(version) VALUES (?)",
+                    (SCHEMA_VERSION,),
+                )
+        self.execute(
+            "UPDATE service_state SET version=? WHERE id=1 AND version<>?",
+            (__version__, __version__),
+        )
+        self.commit()
 
     def integrity_ok(self) -> bool:
         row = self._conn.execute("PRAGMA integrity_check").fetchone()

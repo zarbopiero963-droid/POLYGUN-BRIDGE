@@ -191,5 +191,91 @@ def test_consult(router, failure):
 
 
 def test_scripts():
-    for name in ("install", "update"):
+    for name in ("install", "update", "backup"):
         subprocess.run(["sh", "-n", f"scripts/{name}.sh"], check=True)
+
+
+def test_fees():
+    from decimal import Decimal as D
+    from polygun_bridge.polygun.fees import support_fee
+
+    assert support_fee(D("1.10"), D(".90"), buy=True) == D(".011")
+    assert support_fee(D("1.10"), D(".91"), buy=True) == D(".0055")
+    assert support_fee(D("1.10"), D(".99"), buy=False) == D(".011")
+
+
+def test_migration(router):
+    db = router.db
+    db.execute("DELETE FROM schema_migrations WHERE version=2")
+    db.commit()
+    db.migrate()
+    db.migrate()
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
+    assert router.sources.is_authorized("-42")
+
+
+def test_log():
+    import logging
+    from polygun_bridge.core.logging_setup import JsonFormatter, SecretRedactingFilter
+
+    record = logging.makeLogRecord({"msg": "otp=synthetic password=example"})
+    SecretRedactingFilter().filter(record)
+    assert "synthetic" not in JsonFormatter().format(record)
+
+
+def test_system(router):
+    assert "cpu_percent" in router.handle(1, "/system")
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_menu(router, mismatch):
+    client = MagicMock()
+    buttons = [
+        NS(data=b"test", text=t, click=AsyncMock())
+        for t in ("Portfolio", "Wallet", "Limit Orders", "Search Markets")
+    ]
+    if mismatch:
+        buttons.pop()
+    client.get_messages = AsyncMock(
+        return_value=[NS(out=False, sender_id=7, buttons=[buttons], id=2)]
+    )
+    conv = client.conversation.return_value.__aenter__.return_value
+    conv.get_response = AsyncMock(
+        return_value=NS(out=False, sender_id=7, raw_text="synthetic")
+    )
+    reader = Reader(client, NS(id=7), router.service)
+    if mismatch:
+        with pytest.raises(MenuMismatch):
+            asyncio.run(reader.consult(1, "/balance"))
+        buttons[1].click.assert_not_awaited()
+    else:
+        asyncio.run(reader.consult(1, "/balance"))
+        buttons[1].click.assert_awaited_once()
+
+
+def test_flood(router):
+    from telethon.errors import FloodWaitError
+
+    client = MagicMock()
+    client.get_messages = AsyncMock(
+        side_effect=FloodWaitError(request=None, capture=30)
+    )
+    reader = Reader(client, NS(id=7), router.service)
+    for _ in range(2):
+        with pytest.raises(MenuMismatch):
+            asyncio.run(reader.consult(1, "/balance"))
+    assert client.get_messages.await_count == 1
+
+
+def test_config(tmp_path):
+    key, src, dest, out = [
+        str(tmp_path / n) for n in ("key", "config", "archive", "out")
+    ]
+    main(["keygen", key])
+    with open(src, "w") as f:
+        f.write("OFFLINE=1")
+    main(["seal-config", src, dest, "--key", key])
+    main(["unseal-config", dest, out, "--key", key])
+    assert (tmp_path / "out").read_text() == "OFFLINE=1"
+    with pytest.raises(ValueError):
+        restore(dest, tmp_path / "other", key)

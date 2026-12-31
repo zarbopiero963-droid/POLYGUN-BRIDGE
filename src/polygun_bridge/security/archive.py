@@ -24,6 +24,8 @@ def cipher(key):
 
 def backup(source, target, key):
     source = Path(source)
+    if source.is_symlink() or not source.is_file():
+        raise PermissionError
     with sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True) as db:
         db.execute("BEGIN")
         if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
@@ -81,3 +83,25 @@ def restore(source, target, key, replace=False):
             os.replace(staged, target)
         else:
             os.link(staged, target)
+
+
+def config_snapshot(source, target, key, *, restore_config=False):
+    """Separate authenticated format for the root-owned environment file."""
+    source = Path(source)
+    if source.is_symlink() or not secret_file_mode(source.stat().st_mode):
+        raise PermissionError
+    f = cipher(key)
+    data = source.read_bytes()
+    if restore_config:
+        raw = f.decrypt(data)
+        if not raw.startswith(b"ENV1"):
+            raise ValueError
+        data = raw[4:]
+    else:
+        data = f.encrypt(b"ENV1" + data)
+    with os.fdopen(
+        os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
+    ) as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())

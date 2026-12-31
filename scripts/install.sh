@@ -29,5 +29,7 @@ if [ ! -e /etc/polygun-bridge/archive.key ]; then
 fi
 ln -s "$release" "$prefix/current"
 install -m 644 deploy/polygun-bridge.service /etc/systemd/system/
+install -m 644 scripts/backup.sh "$prefix/"
+install -m 644 deploy/polygun-bridge-backup.* /etc/systemd/system/
 systemctl daemon-reload
 echo "Installed offline. Configure locally before enable."
