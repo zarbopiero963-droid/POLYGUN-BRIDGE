@@ -8,10 +8,15 @@ class AccessDenied(PermissionError):
 
 
 def assert_owner(actor_id: int | None, owner_id: int | None) -> None:
-    if owner_id is None or actor_id is None or int(actor_id) != int(owner_id):
+    if (
+        type(actor_id) is not int
+        or type(owner_id) is not int
+        or owner_id <= 0
+        or actor_id != owner_id
+    ):
         raise AccessDenied("unauthorized")
 
 
 def secret_file_mode(mode: int) -> bool:
     """True only for owner read/write (0o600) or stricter."""
-    return (mode & 0o077) == 0
+    return (mode & 0o7177) == 0
