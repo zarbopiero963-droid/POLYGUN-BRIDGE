@@ -28,10 +28,24 @@ def unique(items):
     return result
 
 
-def parse_message(body, *, now=None, fmt="auto"):
+def parse_message(body, *, now=None, fmt="auto", minimum=None):
     now = now or datetime.now(UTC)
     fields = {}
     try:
+        if fmt.startswith("json:"):
+            alias = fmt[5:]
+            if not re.fullmatch(r"[a-zA-Z_]{1,40}", alias):
+                raise ValueError
+            incoming = json.loads(body, object_pairs_hook=unique, parse_float=str)
+            if (
+                not isinstance(incoming, dict)
+                or alias not in incoming
+                or "url" in incoming
+            ):
+                raise ValueError
+            incoming["url"] = incoming.pop(alias)
+            body = json.dumps(incoming)
+            fmt = "json"
         if fmt not in ("auto", "text", "json"):
             raise ValueError
         if fmt == "json" or body.lstrip().startswith(("{", "[")):
@@ -57,7 +71,7 @@ def parse_message(body, *, now=None, fmt="auto"):
                 if (
                     not n.is_finite()
                     or n <= 0
-                    or (key == "amount" and n < Decimal("1.10"))
+                    or (key == "amount" and minimum is not None and n < minimum)
                     or (key == "price" and n > 1)
                 ):
                     raise ValueError

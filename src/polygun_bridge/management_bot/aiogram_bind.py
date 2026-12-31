@@ -21,11 +21,6 @@ def private_owner(message, owner):
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
-    buttons = [KeyboardButton(text=k) for k in MENU]
-    menu = ReplyKeyboardMarkup(
-        keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
-        resize_keyboard=True,
-    )
 
     @dispatcher.message()
     async def on_command(message):
@@ -44,9 +39,25 @@ def build_dispatcher(router, token, reader=None):
             try:
                 result = await reader.consult(actor, text)
             except Exception:
-                result = "Consultazione non confermata. Controlla la chat PolyGun."
+                result = "Consultazione non confermata. Controlla la chat originale."
         else:
             result = router.handle(actor, text)
+            if (
+                reader
+                and text.startswith("/providers on ")
+                and result.startswith("/providers")
+            ):
+                await reader.connect(text.split()[-1])
+        available = reader.actions() if reader else set()
+        buttons = [
+            KeyboardButton(text=k)
+            for k, v in MENU.items()
+            if v not in INFO or v in available
+        ]
+        menu = ReplyKeyboardMarkup(
+            keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
+            resize_keyboard=True,
+        )
         await message.answer(result[:4000], reply_markup=menu)
         if router.restart:
             await dispatcher.stop_polling()

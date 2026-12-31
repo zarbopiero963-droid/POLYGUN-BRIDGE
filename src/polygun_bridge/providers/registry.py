@@ -1,0 +1,191 @@
+"""One owner, independent adapter lifecycles and scoped receipts."""
+
+import asyncio
+from dataclasses import dataclass
+from ..mapping import save
+from ..security.access import assert_owner
+from .base import Adapter, State, Result
+
+
+@dataclass
+class Slot:
+    adapter: Adapter
+    timeout: float
+    connected: bool = False
+    task: asyncio.Task | None = None
+
+
+class Registry:
+    def __init__(self, service):
+        self.service = service
+        self.db = service.db
+        self.slots = {}
+        self.unavailable = set()
+        self.selected = self.db.get_setting(f"selected_provider/{service.owner_id}")
+
+    def register(self, adapter: Adapter, timeout=30):
+        m = adapter.manifest
+        if m.id in self.slots or not 0 < timeout <= 120:
+            raise ValueError
+        scope = self.scope(m.id)
+        manifest = m.model_dump_json()
+        with self.db._conn:
+            self.db.execute(
+                "INSERT OR IGNORE INTO provider_accounts(provider,account) VALUES(?,?)",
+                scope,
+            )
+            self.db.execute(
+                "INSERT OR IGNORE INTO mappings(provider,account,version,manifest) VALUES(?,?,?,?)",
+                (*scope, m.mapping, manifest),
+            )
+            if (
+                self.db.execute(
+                    "SELECT manifest FROM mappings WHERE provider=? AND account=? AND version=?",
+                    (*scope, m.mapping),
+                ).fetchone()[0]
+                != manifest
+            ):
+                raise ValueError("mapping version conflict")
+        self.slots[m.id] = Slot(adapter, timeout)
+        if not self.selected:
+            self.selected = m.id
+
+    def scope(self, key):
+        return key, str(self.service.owner_id)
+
+    def paused(self, key):
+        return bool(
+            self.db.execute(
+                "SELECT paused FROM provider_accounts WHERE provider=? AND account=?",
+                self.scope(key),
+            ).fetchone()[0]
+        )
+
+    async def connect(self, key):
+        slot = self.slots[key]
+        if self.paused(key) or slot.connected:
+            return
+        for delay in (0, 1, 3):
+            try:
+                await asyncio.sleep(delay)
+                if self.paused(key):
+                    return
+                async with asyncio.timeout(slot.timeout):
+                    await slot.adapter.connect()
+                slot.connected = True
+                return
+            except (ConnectionError, TimeoutError):
+                continue
+            except Exception:
+                return
+
+    def actions(self):
+        slot = self.slots.get(self.selected)
+        if not slot or not slot.connected or self.paused(self.selected):
+            return set()
+        return {
+            "/" + k
+            for k, v in slot.adapter.manifest.capabilities.items()
+            if k in ("markets", "balance", "portfolio", "orders")
+            and v.state in (State.YES, State.PARTIAL)
+            and v.evidence
+        }
+
+    def control(self, actor, args):
+        assert_owner(actor, self.service.owner_id)
+        if args:
+            op, key = args
+            slot = self.slots[key]
+            if op == "select":
+                self.db.set_setting(f"selected_provider/{actor}", key)
+                self.selected = key
+            elif op in ("off", "on"):
+                with self.db._conn:
+                    self.db.execute(
+                        "UPDATE provider_accounts SET paused=? WHERE provider=? AND account=?",
+                        (int(op == "off"), *self.scope(key)),
+                    )
+                if op == "off":
+                    slot.connected = False
+                    if slot.task:
+                        slot.task.cancel()
+            else:
+                raise ValueError
+        return (
+            "/providers select|off|on ID\n"
+            + "\n".join(
+                f"{'*' if k == self.selected else '-'} {k} {('pausa' if self.paused(k) else 'connesso' if s.connected else 'offline')}"
+                for k, s in self.slots.items()
+            )
+            + ("\nConfigurazione incompleta" if self.unavailable else "")
+        )
+
+    async def consult(self, actor, text):
+        assert_owner(actor, self.service.owner_id)
+        cmd, *args = text.split()
+        key = self.selected
+        status = self.service.status()
+        if (
+            cmd not in self.actions()
+            or not status["running"]
+            or status["paused"]
+            or status["emergency_stop"]
+        ):
+            raise PermissionError
+        slot = self.slots[key]
+        if slot.task or (args and (len(args) != 1 or cmd != "/markets")):
+            raise ValueError
+        arg = args[0] if args else None
+        request = None
+        if arg and arg.isdecimal():
+            request = int(arg)
+            row = self.db.execute(
+                """SELECT json_extract(e.payload_json,'$.url') FROM requests r JOIN messages m ON m.id=r.message_id
+            JOIN sources s ON s.id=m.source_id JOIN extracted e ON e.message_id=m.id
+            WHERE r.id=? AND s.enabled=1 AND r.state='queued' AND julianday(m.received_at)>=julianday('now','-1 hour')""",
+                (request,),
+            ).fetchone()
+            if not row or not row[0]:
+                raise ValueError
+            arg = row[0]
+        scope = self.scope(key)
+        with self.db._conn:
+            receipt = self.db.execute(
+                "INSERT INTO consultations(provider,account,request_id,action,state) VALUES(?,?,?,?,'pending')",
+                (*scope, request, cmd),
+            ).lastrowid
+        state = "suspended"
+        try:
+            slot.task = asyncio.create_task(slot.adapter.read(cmd[1:], arg))
+            async with asyncio.timeout(slot.timeout):
+                result = Result.model_validate(await slot.task)
+            current = self.service.status()
+            if current["paused"] or current["emergency_stop"] or self.paused(key):
+                raise PermissionError
+            if result.state == "received" and result.payload:
+                save(
+                    self.db,
+                    scope,
+                    result.payload,
+                    slot.adapter.manifest.mapping,
+                    expected=cmd,
+                )
+                state = "received"
+                return "Dati validati e registrati."
+            state = "unknown"
+            return "Risposta non verificata. Controlla la chat originale."
+        except (ConnectionError, TimeoutError):
+            slot.connected = False
+            raise
+        finally:
+            slot.task = None
+            with self.db._conn:
+                self.db.execute(
+                    "UPDATE consultations SET state=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='pending'",
+                    (state, receipt),
+                )
+
+    def cancel(self):
+        for slot in self.slots.values():
+            if slot.task:
+                slot.task.cancel()

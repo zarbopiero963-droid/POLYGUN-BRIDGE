@@ -1,3 +1,4 @@
+import re
 import sqlite3
 from dataclasses import asdict
 
@@ -7,6 +8,11 @@ from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {
+    "Provider": "/providers",
+    "Connessioni": "/connections",
+    "Backup e ripristino": "/backup",
+    "Aggiornamenti": "/updates",
+    "Dashboard": "/status",
     "🟢 Avvia servizio": "/resume",
     "🔴 Arresta servizio": "/stop",
     "📡 Fonti Telegram": "/sources",
@@ -27,7 +33,6 @@ INFO = {"/balance", "/portfolio", "/orders", "/markets"}
 COMMANDS = tuple(MENU.values()) + (
     "/start",
     "/help",
-    "/status",
     "/logs",
     "/pause",
     "/clear",
@@ -42,6 +47,7 @@ class ManagementRouter:
         self.sources = SourceRegistry(self.db)
         self.prefs = NotificationPrefs(self.db)
         self.restart = False
+        self.registry = None
         self.connected = lambda: False
 
     def handle(self, actor, text):
@@ -53,7 +59,20 @@ class ManagementRouter:
         cmd, *args = parts
         try:
             if cmd in ("/start", "/help"):
-                return " ".join(COMMANDS)
+                return " ".join(
+                    cmd
+                    for cmd in COMMANDS
+                    if cmd not in INFO
+                    or (self.registry and cmd in self.registry.actions())
+                )
+            if cmd in ("/providers", "/connections"):
+                if not self.registry:
+                    return "Nessun provider"
+                return self.registry.control(actor, args if cmd == "/providers" else [])
+            if cmd in ("/backup", "/updates"):
+                return (
+                    "Manutenzione locale riservata al titolare. Vedi docs/OPERATIONS.md"
+                )
             if cmd == "/version":
                 return s.status()["version"]
             if cmd == "/system":
@@ -67,6 +86,8 @@ class ManagementRouter:
                 )
             if cmd == "/pause":
                 s.pause(actor)
+                if self.registry:
+                    self.registry.cancel()
             elif cmd == "/resume":
                 s.resume(actor)
             elif cmd == "/clear":
@@ -74,6 +95,8 @@ class ManagementRouter:
             elif cmd == "/restart":
                 self.restart = True
             elif cmd in ("/stop", "/emergency"):
+                if self.registry:
+                    self.registry.cancel()
                 return f"Arresto locale. Pendenti {s.emergency_stop(actor, 'owner_stop')}. Ordini esterni invariati."
             elif cmd == "/security":
                 return "Solo proprietario. /stop blocca, /clear sblocca in pausa, /resume riprende."
@@ -95,6 +118,17 @@ class ManagementRouter:
                     self.prefs.set_enabled(key, {"on": True, "off": False}[value])
                 return "/notify EVENTO on|off\n" + "\n".join(
                     f"{k} {self.prefs.enabled(k)}" for k in EVENTS
+                )
+            elif cmd == "/history" and self.registry and self.registry.selected:
+                rows = self.db.execute(
+                    "SELECT id,action,request_id,state FROM consultations WHERE provider=? AND account=? ORDER BY id DESC LIMIT 20",
+                    self.registry.scope(self.registry.selected),
+                )
+                queue = self.db.execute(
+                    "SELECT id,state FROM requests WHERE state='queued' ORDER BY id DESC LIMIT 20"
+                )
+                return "Consultazioni e coda fonti\n" + "\n".join(
+                    str(tuple(r)) for r in [*rows, *queue]
                 )
             elif cmd in ("/history", "/logs", "/stats"):
                 sql = {
@@ -131,7 +165,11 @@ class ManagementRouter:
                 r.add(ident, kind, name)
             elif op == "rename" and rest:
                 r.rename(ident, " ".join(rest))
-            elif op == "format" and rest in (["auto"], ["json"], ["text"]):
+            elif (
+                op == "format"
+                and len(rest) == 1
+                and re.fullmatch(r"auto|text|json(?::[a-zA-Z_]{1,40})?", rest[0])
+            ):
                 r.set_format(ident, rest[0])
             elif op == "remove":
                 r.remove(ident)

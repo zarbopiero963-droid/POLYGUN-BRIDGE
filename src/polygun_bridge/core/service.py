@@ -38,6 +38,9 @@ class BridgeService:
             (reason,),
         )
         self.db.execute(
+            "UPDATE consultations SET state='suspended' WHERE state='pending'"
+        )
+        self.db.execute(
             "UPDATE requests SET state='suspended' WHERE state IN ('queued','in_progress')"
         )
         pending = self.db.execute(
@@ -63,7 +66,7 @@ class BridgeService:
             "SELECT MAX(received_at) AS t FROM messages"
         ).fetchone()["t"]
         last_reply = self.db.execute(
-            "SELECT MAX(received_at) AS t FROM polygun_responses"
+            "SELECT MAX(updated_at) AS t FROM consultations WHERE state IN ('received','unknown')"
         ).fetchone()["t"]
         errors = self.db.execute(
             "SELECT COUNT(*) AS n FROM events WHERE level = 'error'"
@@ -75,7 +78,7 @@ class BridgeService:
             "emergency_reason": row["emergency_reason"],
             "version": row["version"],
             "last_message": last_message,
-            "last_polygun_reply": last_reply,
+            "last_provider_reply": last_reply,
             "error_count": errors,
         }
 

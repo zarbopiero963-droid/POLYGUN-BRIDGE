@@ -54,6 +54,7 @@ def restore(source, target, key, replace=False):
         staged.touch(mode=0o600)
         staged.write_bytes(raw[4:])
         db = sqlite3.connect(staged)
+        db.execute("PRAGMA foreign_keys=ON")
         try:
             db.execute("PRAGMA trusted_schema=OFF")
             if (
@@ -61,10 +62,14 @@ def restore(source, target, key, replace=False):
                 or db.execute("PRAGMA foreign_key_check").fetchone()
             ):
                 raise ValueError
-            if (
-                db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
-                != SCHEMA_VERSION
-            ):
+            version = db.execute(
+                "SELECT max(version) FROM schema_migrations"
+            ).fetchone()[0]
+            if version == 2:
+                from ..database.v3 import SQL
+
+                db.executescript(SQL)
+            elif version != SCHEMA_VERSION:
                 raise ValueError
             db.execute(
                 "UPDATE requests SET state='suspended' WHERE state IN ('queued','uncertain','in_progress')"
@@ -76,6 +81,10 @@ def restore(source, target, key, replace=False):
                 != 1
             ):
                 raise ValueError
+            db.execute(
+                "UPDATE consultations SET state='suspended' WHERE state='pending'"
+            )
+            db.execute("UPDATE provider_accounts SET paused=1")
             db.commit()
         finally:
             db.close()

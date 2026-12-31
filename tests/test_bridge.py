@@ -61,7 +61,9 @@ def test_url(url):
     ],
 )
 def test_invalid(body):
-    assert parse_message(body).status != "accepted"
+    from polygun_bridge.polygun.fees import MIN_ORDER_USD
+
+    assert parse_message(body, minimum=MIN_ORDER_USD).status != "accepted"
 
 
 def test_json():
@@ -178,15 +180,24 @@ def test_consult(router, failure):
     )
     if failure:
         conv.get_response.side_effect = TimeoutError
-    reader = Reader(client, NS(id=7), router.service)
+    from polygun_bridge.providers import configured
+
+    client.get_entity = AsyncMock(return_value=NS(id=7, username="synthetic", bot=True))
+    reader = configured(
+        client,
+        router.service,
+        {"POLYGUN_BOT_USERNAME": "synthetic", "POLYGUN_BOT_ID": "7"},
+    )
+    router.registry = reader
+    asyncio.run(reader.connect("polygun"))
     if failure:
         with pytest.raises(TimeoutError):
             asyncio.run(reader.consult(1, "/markets 1"))
     else:
         asyncio.run(reader.consult(1, "/markets 1"))
     conv.send_message.assert_awaited_once_with(URL, link_preview=False)
-    assert ("suspended" if failure else "received") in router.handle(1, "/history")
-    with pytest.raises(MenuMismatch):
+    assert ("suspended" if failure else "unknown") in router.handle(1, "/history")
+    with pytest.raises(PermissionError):
         asyncio.run(reader.consult(1, "/buy"))
 
 
@@ -206,11 +217,13 @@ def test_fees():
 
 def test_migration(router):
     db = router.db
-    db.execute("DELETE FROM schema_migrations WHERE version=2")
+    db.execute("DELETE FROM schema_migrations WHERE version=3")
+    for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
+        db.execute("DROP TABLE " + table)
     db.commit()
     db.migrate()
     db.migrate()
-    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 3
     assert router.sources.is_authorized("-42")
 
 
