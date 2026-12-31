@@ -261,8 +261,8 @@ Minimo Market Order| $1,10
 Minimo Limit Order| $1,10
 Commissione standard acquisto| 1%
 Commissione standard vendita| 1%
-Commissione ridotta acquisto| Possibile 0,5%
-Condizione commissione ridotta| Prezzo superiore a $0,90
+Commissione ridotta acquisto| 0,5% (confermata dal supporto)
+Condizione commissione ridotta| Sempre applicata quando il prezzo della share è superiore a $0,90
 Commissioni| Aggiunte all'importo dell'ordine
 Valuta| USD
 
@@ -278,15 +278,13 @@ Secondo il supporto PolyGun, le commissioni non vengono arrotondate. Esistono an
 
 Informazioni da confermare
 
-- Condizioni esatte della commissione ridotta.
 - Importo e condizioni delle commissioni aggiuntive Polymarket.
 - Eventuali costi di rete.
-- Tolleranza di slippage.
-- Disponibilità di impostazioni relative allo slippage.
+- Dettagli delle impostazioni di slippage disponibili per il copy trading.
 
 ### Prezzo e slippage
 
-Il prezzo mostrato nel mercato non garantisce il prezzo medio di esecuzione. Il supporto conferma che gli ordini a mercato dipendono dalla profondità del book: se il livello a $0,50 contiene solo 100 shares, un acquisto di 200 shares può avere un prezzo medio superiore. La disponibilità di una tolleranza massima configurabile non è ancora confermata.
+Il prezzo mostrato nel mercato non garantisce il prezzo medio di esecuzione. Il supporto conferma che gli ordini a mercato dipendono dalla profondità del book: se il livello a $0,50 contiene solo 100 shares, un acquisto di 200 shares può avere un prezzo medio superiore. Il 31 dicembre 2026 il supporto PolyGun ha confermato che la tolleranza massima di slippage configurabile è disponibile esclusivamente per il copy trading, non per i normali ordini a mercato. Nella stessa conversazione ha confermato che la commissione di acquisto dello 0,5% si applica sempre quando il prezzo della share supera $0,90.
 
 I valori economici non devono essere considerati immutabili.
 
@@ -875,3 +873,16 @@ Le funzionalità descritte rappresentano obiettivi progettuali fino al completam
 POLYGUN-BRIDGE
 
 Private. Independent. Self-hosted. Telegram-native. 
+
+## Estensione universale multiprovider
+
+Le 30 sezioni precedenti restano il riferimento funzionale. POLYGUN-BRIDGE supporta adattatori informativi indipendenti. PolyGun è il primo provider parzialmente integrato. PolyCopy resta in valutazione, senza connessione o comandi. La rete è disabilitata per impostazione predefinita. Il titolare mantiene il controllo esclusivo dei fondi.
+
+- [Architettura e isolamento](docs/UNIVERSAL_ARCHITECTURE.md)
+- [Contratti di normalizzazione](docs/UNIVERSAL_MAPPING.md)
+- [Interfaccia degli adattatori](docs/PROVIDER_INTERFACE.md)
+- [Capacità e prove disponibili](docs/PROVIDER_CAPABILITIES.md)
+- [Procedura di integrazione](docs/PROVIDER_INTEGRATION_GUIDE.md)
+- [Matrice dei requisiti](docs/REQUIREMENTS_MATRIX.md) e [roadmap](docs/ROADMAP.md)
+
+Il nuovo schema SQLite è la versione 3. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.

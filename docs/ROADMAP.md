@@ -25,3 +25,10 @@ Il branch era avanti di sei commit e 45 file rispetto all'antenato 93defb5. Ness
 |11|.gitignore identico a #1, SECURITY.md con paragrafo aggiuntivo obsoleto|PR basata su dev/offline-bridge-0.5 senza toccare questi due file. Allineare il paragrafo sui backup prima dell'integrazione in main|
 
 La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf40c9f5a8f. Nessun merge eseguito.
+
+## Priorità integrativa, issue #7 e PR #8
+
+1. Base universale e regressioni sintetiche sul ramo dev/universal. Revisionare il delta rispetto alla PR #4 e preservare la priorità del README su main.
+2. Verificare su VM la migrazione 2→3, il ripristino, le rotazioni di configurazione e gli arresti durante consultazioni simultanee. Estendere audit e collaudo H24 con #6.
+3. Proseguire con #5 solo dopo la fase offline. Verificare le mappature PolyGun insieme al proprietario prima di interpretare le schermate.
+4. Rivalutare PolyCopy solo quando saranno disponibili riscontri e documentazione adeguati. Nessuna attivazione automatica.

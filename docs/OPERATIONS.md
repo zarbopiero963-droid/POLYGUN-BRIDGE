@@ -48,3 +48,9 @@ Il timer usa RETENTION_DAYS=30 modificabile con un override systemd. Custodire s
 Le destinazioni devono essere assenti. Prima di sostituire i dati fermare servizio e timer, creare un backup preventivo, verificare integrità e assenza di journal attivi. Controllare la configurazione ripristinata e disabilitare la rete. Installare il DB come polygun e la configurazione come root con modo 0600. Verificare la pausa prima di riattivare. Non ripristinare token revocati.
 
 Dalla versione con layout current, usare sh scripts/update.sh SHA_COMPLETO come root da un checkout dedicato, nuovo e revisionato, senza file estranei. Il controllo offline avviene a servizio fermo. In caso di errore verificare collegamento current, archivio .sealed e stato SQLite prima di avviare manualmente. Il rollback automatico copre eccezioni della migrazione e dell'import. Il riavvio systemd, le modifiche alle unità e le interruzioni improvvise richiedono verifica separata.
+
+## Gestione universale, schema 3
+
+Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
+
+Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Le voci Backup e ripristino e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.

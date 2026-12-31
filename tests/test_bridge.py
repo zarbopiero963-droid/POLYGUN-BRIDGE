@@ -218,6 +218,8 @@ def test_fees():
 def test_migration(router):
     db = router.db
     db.execute("DELETE FROM schema_migrations WHERE version=3")
+    db.execute("DROP TRIGGER source_audit")
+    db.execute("DROP TRIGGER notification_audit")
     for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
         db.execute("DROP TABLE " + table)
     db.commit()

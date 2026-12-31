@@ -7,7 +7,8 @@ from telethon.errors import FloodWaitError
 
 from polygun_bridge.parsers.messages import valid_market
 
-from .catalog import INFO_ACTIONS, MenuMismatch
+from .catalog import INFO_ACTIONS, MenuMismatch, DOCUMENTED_BUTTONS
+from ..mapping import menu_status
 
 
 class Reader:
@@ -66,6 +67,11 @@ class Reader:
                     if isinstance(b.data, bytes) and b.data
                 ]
                 labels = [b.text for b in buttons]
+                if (
+                    menu_status([v for v in DOCUMENTED_BUTTONS if v in labels], labels)
+                    != "matched"
+                ):
+                    raise MenuMismatch
                 if any(
                     labels.count(INFO_ACTIONS[k]) != 1
                     for k in ("markets", "portfolio", "orders", "balance")

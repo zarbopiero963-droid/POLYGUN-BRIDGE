@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 """One owner, independent adapter lifecycles and scoped receipts."""
 
 import asyncio
@@ -72,7 +74,7 @@ class Registry:
                     return
                 async with asyncio.timeout(slot.timeout):
                     await slot.adapter.connect()
-                slot.connected = True
+                slot.connected = not self.paused(key)
                 return
             except (ConnectionError, TimeoutError):
                 continue
@@ -81,6 +83,9 @@ class Registry:
 
     def actions(self):
         slot = self.slots.get(self.selected)
+        status = self.service.status()
+        if status["paused"] or status["emergency_stop"] or not status["running"]:
+            return set()
         if not slot or not slot.connected or self.paused(self.selected):
             return set()
         return {
@@ -140,13 +145,20 @@ class Registry:
         if arg and arg.isdecimal():
             request = int(arg)
             row = self.db.execute(
-                """SELECT json_extract(e.payload_json,'$.url') FROM requests r JOIN messages m ON m.id=r.message_id
+                """SELECT json_extract(e.payload_json,'$.url'),json_extract(e.payload_json,'$.amount') FROM requests r JOIN messages m ON m.id=r.message_id
             JOIN sources s ON s.id=m.source_id JOIN extracted e ON e.message_id=m.id
             WHERE r.id=? AND s.enabled=1 AND r.state='queued' AND julianday(m.received_at)>=julianday('now','-1 hour')""",
                 (request,),
             ).fetchone()
             if not row or not row[0]:
                 raise ValueError
+            minimum = slot.adapter.manifest.minimum
+            if (
+                row[1] is not None
+                and minimum
+                and Decimal(str(row[1])) < Decimal(minimum)
+            ):
+                raise ValueError("provider minimum")
             arg = row[0]
         scope = self.scope(key)
         with self.db._conn:

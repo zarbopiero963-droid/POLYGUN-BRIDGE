@@ -221,3 +221,60 @@ def test_dedup_queue(reg):
     reg.control(1, ["select", "b"])
     asyncio.run(reg.consult(1, "/markets 1"))
     assert reg.db.execute("SELECT COUNT(*) FROM consultations").fetchone()[0] == 2
+
+
+def test_floor(reg):
+    from polygun_bridge.queue.intake import Intake
+    from polygun_bridge.sources.registry import SourceRegistry
+
+    sources = SourceRegistry(reg.db)
+    sources.add("-9", "public_channel", "sample")
+    reg.slots["a"].adapter.manifest.minimum = "1.10"
+    Intake(reg.db, sources).accept(
+        source_telegram_id="-9",
+        telegram_message_id=3,
+        body="amount: 1\nhttps://polymarket.com/event/test",
+    )
+    with pytest.raises(ValueError):
+        asyncio.run(reg.consult(1, "/markets 1"))
+    reg.control(1, ["select", "b"])
+    asyncio.run(reg.consult(1, "/markets 1"))
+
+
+def test_stop_inflight(reg):
+    async def simulate():
+        reg.slots["a"].adapter.mode = "slow"
+        task = asyncio.create_task(reg.consult(1, "/markets"))
+        await asyncio.sleep(0)
+        reg.control(1, ["off", "a"])
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert (
+            reg.db.execute("SELECT state FROM consultations").fetchone()[0]
+            == "suspended"
+        )
+
+    asyncio.run(simulate())
+
+
+def test_restore_v2(tmp_path):
+    from polygun_bridge.database.store import _SCHEMA
+
+    path = tmp_path / "v2"
+    with sqlite3.connect(path) as old:
+        old.executescript(_SCHEMA)
+        old.execute("INSERT INTO schema_migrations(version) VALUES(1),(2)")
+        old.execute("INSERT INTO service_state(id,version,running) VALUES(1,'old',1)")
+        old.execute(
+            "INSERT INTO polygun_responses(kind,body) VALUES('sample','legacy')"
+        )
+    old.close()
+    key = tmp_path / "key"
+    main(["keygen", str(key)])
+    backup(path, tmp_path / "copy", key)
+    restore(tmp_path / "copy", tmp_path / "restored", key)
+    db = Database(tmp_path / "restored")
+    assert db.execute("SELECT body FROM polygun_responses").fetchone()[0] == "legacy"
+    assert db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 3
+    assert db.execute("SELECT paused FROM service_state").fetchone()[0] == 1
+    db.close()

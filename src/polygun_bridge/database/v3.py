@@ -20,6 +20,14 @@ CREATE TRIGGER pause_audit AFTER UPDATE OF paused ON provider_accounts WHEN old.
 BEGIN
  INSERT INTO settings_history(key,old_value,new_value) VALUES('pause/'||new.provider||'/'||new.account,old.paused,new.paused);
 END;
+CREATE TRIGGER source_audit AFTER UPDATE ON sources
+BEGIN
+ INSERT INTO settings_history(key,old_value,new_value) VALUES('source/'||new.id,json_array(old.name,old.enabled,old.message_format),json_array(new.name,new.enabled,new.message_format));
+END;
+CREATE TRIGGER notification_audit AFTER UPDATE ON notifications
+BEGIN
+ INSERT INTO settings_history(key,old_value,new_value) VALUES('notify/'||new.event_key,old.enabled,new.enabled);
+END;
 INSERT INTO schema_migrations(version) VALUES(3);
 COMMIT;
 """

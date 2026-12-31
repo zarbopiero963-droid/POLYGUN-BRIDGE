@@ -33,6 +33,7 @@ class Manifest(BaseModel):
     adapter: Key
     mapping: Key
     telegram_id: int | None = Field(default=None, gt=0)
+    minimum: str | None = Field(default=None, pattern=r"^\d+(?:\.\d+)?$")
     docs: HttpUrl | None = None
     capabilities: dict[str, Capability]
     limits: tuple[str, ...] = ()

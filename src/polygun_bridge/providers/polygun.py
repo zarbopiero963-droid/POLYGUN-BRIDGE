@@ -1,3 +1,4 @@
+from ..polygun.fees import MIN_ORDER_USD
 from ..polygun.live import Reader
 from ..polygun.catalog import INFO_ACTIONS, MenuMismatch
 from .base import Manifest, Capability, State, Evidence, Result
@@ -13,6 +14,7 @@ class Provider:
         self.manifest = Manifest(
             id="polygun",
             name="PolyGun",
+            minimum=str(MIN_ORDER_USD),
             adapter="1",
             mapping="1",
             telegram_id=int(env["POLYGUN_BOT_ID"]),
