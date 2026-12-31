@@ -1,0 +1,122 @@
+import sqlite3
+from dataclasses import asdict
+
+from polygun_bridge.monitoring.host import snapshot
+from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
+from polygun_bridge.security.access import assert_owner
+from polygun_bridge.sources.registry import SourceRegistry
+
+MENU = {
+    "🟢 Avvia servizio": "/resume",
+    "🔴 Arresta servizio": "/stop",
+    "📡 Fonti Telegram": "/sources",
+    "⚙️ Impostazioni": "/settings",
+    "⚽ Mercati": "/markets",
+    "💰 Saldo": "/balance",
+    "📂 Portafoglio": "/portfolio",
+    "📋 Ordini": "/orders",
+    "📊 Statistiche": "/stats",
+    "📜 Storico": "/history",
+    "🔔 Notifiche": "/notify",
+    "🛡 Sicurezza": "/security",
+    "🖥 Stato VPS": "/system",
+    "🔄 Riavvia servizio": "/restart",
+    "ℹ️ Informazioni": "/version",
+}
+INFO = {"/balance", "/portfolio", "/orders", "/markets"}
+COMMANDS = tuple(MENU.values()) + (
+    "/start",
+    "/help",
+    "/status",
+    "/logs",
+    "/pause",
+    "/clear",
+    "/emergency",
+)
+
+
+class ManagementRouter:
+    def __init__(self, service):
+        self.service = service
+        self.db = service.db
+        self.sources = SourceRegistry(self.db)
+        self.prefs = NotificationPrefs(self.db)
+        self.restart = False
+
+    def handle(self, actor, text):
+        s = self.service
+        assert_owner(actor, s.owner_id)
+        parts = MENU.get(text, text).split()
+        if not parts:
+            return "Usa /help"
+        cmd, *args = parts
+        try:
+            if cmd in ("/start", "/help"):
+                return " ".join(COMMANDS)
+            if cmd == "/version":
+                return s.status()["version"]
+            if cmd == "/system":
+                return str(asdict(snapshot()))
+            if cmd == "/pause":
+                s.pause(actor)
+            elif cmd == "/resume":
+                s.resume(actor)
+            elif cmd == "/clear":
+                s.clear_emergency(actor)
+            elif cmd == "/restart":
+                self.restart = True
+            elif cmd in ("/stop", "/emergency"):
+                return f"Arresto locale. Pendenti {s.emergency_stop(actor, 'owner_stop')}. Ordini esterni invariati."
+            elif cmd == "/security":
+                return "Solo proprietario. /stop blocca, /clear sblocca in pausa, /resume riprende."
+            elif cmd == "/sources":
+                return self.manage(args)
+            elif cmd in ("/notify", "/settings"):
+                if args:
+                    key, value = args
+                    self.prefs.set_enabled(key, {"on": True, "off": False}[value])
+                return "/notify EVENTO on|off\n" + "\n".join(
+                    f"{k} {self.prefs.enabled(k)}" for k in EVENTS
+                )
+            elif cmd in ("/history", "/logs", "/stats"):
+                sql = {
+                    "/history": "SELECT id,state,created_at FROM requests ORDER BY id DESC LIMIT 20",
+                    "/logs": "SELECT created_at,code FROM events ORDER BY id DESC LIMIT 20",
+                    "/stats": "SELECT state,count(*) FROM requests GROUP BY state",
+                }[cmd]
+                return (
+                    "\n".join(str(tuple(r)) for r in self.db.execute(sql))
+                    or "Nessun dato"
+                )
+            elif cmd != "/status":
+                return "Usa /help"
+            return str(s.status())
+        except (ValueError, KeyError, PermissionError, sqlite3.IntegrityError):
+            self.db._conn.rollback()
+            return "Operazione rifiutata"
+
+    def manage(self, args):
+        r = self.sources
+        if args:
+            op, ident, *rest = args
+            ident = str(int(ident))
+            if ident == "0":
+                raise ValueError
+            if op == "add":
+                kind, name = rest
+                r.add(ident, kind, name)
+            elif op == "rename" and rest:
+                r.rename(ident, " ".join(rest))
+            elif op == "format" and rest in (["auto"], ["json"], ["text"]):
+                r.set_format(ident, rest[0])
+            elif op == "remove":
+                r.remove(ident)
+            else:
+                r.set_enabled(ident, {"on": True, "off": False}[op])
+        return (
+            "/sources add ID tipo nome | on/off/remove ID | rename ID nome | format ID auto/json/text\n"
+            + "\n".join(
+                f"{x['telegram_id']} {x['name']} {bool(x['enabled'])}"
+                for x in r.list_all()
+            )
+        )

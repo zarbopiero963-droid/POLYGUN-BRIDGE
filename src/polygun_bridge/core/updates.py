@@ -1,22 +1,30 @@
-"""Update plan with rollback. Does not pull from the network."""
+"""Offline release switch. Caller stops the dedicated service first."""
 
-from __future__ import annotations
-
-import shutil
+import os
 from pathlib import Path
 
-
-class UpdateError(RuntimeError):
-    pass
+from ..security.archive import backup, restore
 
 
-def apply_with_rollback(data_file: Path, backup_file: Path, mutate) -> str:
-    if not data_file.exists():
-        raise UpdateError("missing data file")
-    shutil.copy2(data_file, backup_file)
+def switch(link, release):
+    tmp = link.with_name(".next-" + str(os.getpid()))
+    tmp.symlink_to(release)
     try:
-        mutate(data_file)
-    except Exception as exc:
-        shutil.copy2(backup_file, data_file)
-        raise UpdateError(f"rolled_back: {exc}") from exc
-    return "applied"
+        os.replace(tmp, link)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def apply_with_rollback(link, release, database, archive, key, check):
+    previous = link.resolve(strict=True)
+    release = Path(release).resolve(strict=True)
+    if not link.is_symlink() or previous == release:
+        raise ValueError
+    backup(database, archive, key)
+    try:
+        switch(link, release)
+        check()
+    except BaseException:
+        switch(link, previous)
+        restore(archive, database, key, replace=True)
+        raise

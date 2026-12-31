@@ -9,7 +9,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from polygun_bridge.polygun.catalog import INFO_ACTIONS, LiveTradeRefused, MenuMismatch, require_button
+from polygun_bridge.parsers.messages import valid_market
+from polygun_bridge.polygun.catalog import (
+    INFO_ACTIONS,
+    LiveTradeRefused,
+    MenuMismatch,
+    require_button,
+)
 
 
 @dataclass
@@ -45,7 +51,7 @@ class PolyGunClient:
         return self.transport.click(INFO_ACTIONS[action])
 
     def open_market_url(self, url: str) -> str:
-        if "polymarket.com" not in url:
+        if not valid_market(url):
             raise MenuMismatch("refusing non-Polymarket url")
         reply = self.transport.send_text(url)
         if not reply:

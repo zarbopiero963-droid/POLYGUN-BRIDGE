@@ -23,7 +23,9 @@ class SourceRegistry:
     def __init__(self, db: Database) -> None:
         self.db = db
 
-    def add(self, telegram_id: str, kind: str, name: str, message_format: str = "auto") -> int:
+    def add(
+        self, telegram_id: str, kind: str, name: str, message_format: str = "auto"
+    ) -> int:
         if kind not in ALLOWED_KINDS:
             raise SourceError(f"unsupported source kind: {kind}")
         if not str(telegram_id).strip():
@@ -37,7 +39,10 @@ class SourceRegistry:
 
     def rename(self, telegram_id: str, name: str) -> None:
         self._require(telegram_id)
-        self.db.execute("UPDATE sources SET name = ? WHERE telegram_id = ?", (name, str(telegram_id)))
+        self.db.execute(
+            "UPDATE sources SET name = ? WHERE telegram_id = ?",
+            (name, str(telegram_id)),
+        )
         self.db.commit()
 
     def set_format(self, telegram_id: str, message_format: str) -> None:
@@ -58,7 +63,9 @@ class SourceRegistry:
 
     def remove(self, telegram_id: str) -> None:
         self._require(telegram_id)
-        self.db.execute("DELETE FROM sources WHERE telegram_id = ?", (str(telegram_id),))
+        self.db.execute(
+            "UPDATE sources SET enabled=0 WHERE telegram_id = ?", (str(telegram_id),)
+        )
         self.db.commit()
 
     def get(self, telegram_id: str):

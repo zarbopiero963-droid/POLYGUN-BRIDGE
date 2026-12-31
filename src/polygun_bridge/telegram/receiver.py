@@ -45,4 +45,12 @@ def build_telethon_client(api_id: int, api_hash: str, session_path: str):
         raise ValueError("missing telegram credentials")
     from telethon import TelegramClient
 
-    return TelegramClient(session_path, api_id, api_hash)
+    return TelegramClient(
+        session_path,
+        api_id,
+        api_hash,
+        connection_retries=5,
+        retry_delay=5,
+        request_retries=0,
+        flood_sleep_threshold=0,
+    )

@@ -1,37 +1,142 @@
-"""Long-running entry. Refuses to start without an owner id. Does not log secrets.
-
-Telegram sockets stay down until POLYGUN_ENABLE_NETWORK=1 is set on the VPS
-by the owner, after a personal Telethon login performed outside this module.
-"""
-
-from __future__ import annotations
-
+import asyncio
+import logging
 import os
-import time
+from pathlib import Path
 
-from polygun_bridge.core.logging_setup import configure_logging
-from polygun_bridge.core.service import BridgeService
-from polygun_bridge.database.store import Database
+from telethon import events
+
+from .core.logging_setup import configure_logging
+from .core.service import BridgeService
+from .database.store import Database
+from .management_bot.aiogram_bind import build_dispatcher
+from .management_bot.commands import ManagementRouter
+from .polygun.live import Reader
+from .queue.intake import Intake
+from .telegram.receiver import build_telethon_client
+from .telegram.wiring import assert_session_private, network_allowed
 
 
-def main() -> None:
-    log = configure_logging()
-    owner = os.environ.get("POLYGUN_OWNER_ID", "").strip()
-    db_path = os.environ.get("POLYGUN_DB", "/var/lib/polygun-bridge/bridge.sqlite")
-    if not owner.isdigit():
-        raise SystemExit("POLYGUN_OWNER_ID is required and must be numeric")
-    if os.environ.get("POLYGUN_ENABLE_NETWORK") == "1":
-        log.warning("network flag is set; this build still does not place PolyGun orders")
-    db = Database(db_path)
-    service = BridgeService(db, owner_id=int(owner))
-    if not service.status()["emergency_stop"]:
-        service.start(int(owner))
-    log.info("service loop started version=%s", service.status()["version"])
+def boot(db, owner):
+    if owner <= 0:
+        raise ValueError
+    db.execute(
+        "UPDATE requests SET state='suspended' WHERE state IN ('uncertain','in_progress')"
+    )
+    db.commit()
+    return ManagementRouter(BridgeService(db, owner))
+
+
+def client_from_env():
+    env = os.environ
+    path = Path(env["TELEGRAM_SESSION_PATH"])
+    if (
+        not path.is_absolute()
+        or path.suffix != ".session"
+        or path.is_symlink()
+        or path.parent.stat().st_mode & 0o077
+    ):
+        raise PermissionError
+    assert_session_private(str(path))
+    return build_telethon_client(
+        int(env["TELEGRAM_API_ID"]), env["TELEGRAM_API_HASH"], str(path)
+    )
+
+
+async def run(router):
+    client = client_from_env()
+    owner = router.service.owner_id
+    await client.connect()
     try:
-        while service.status()["running"] and not service.status()["emergency_stop"]:
-            time.sleep(2)
+        if not await client.is_user_authorized() or (await client.get_me()).id != owner:
+            raise PermissionError
+        peer = await client.get_entity(int(os.environ["POLYGUN_BOT_ID"]))
+        if (
+            not peer.bot
+            or peer.username.casefold()
+            != os.environ["POLYGUN_BOT_USERNAME"].lstrip("@").casefold()
+        ):
+            raise PermissionError
+        bot, dp = build_dispatcher(
+            router,
+            os.environ["MANAGEMENT_BOT_TOKEN"],
+            Reader(client, peer, router.service),
+        )
+        intake = Intake(router.db, router.sources)
+
+        async def notify(key):
+            if router.prefs.enabled(key):
+                try:
+                    await bot.send_message(owner, key)
+                except Exception:
+                    pass
+
+        @client.on(events.NewMessage())
+        async def receive(event):
+            chat = str(event.chat_id)
+            if (
+                event.chat_id in (peer.id, bot.id, 777000)
+                or (event.out and event.chat_id != owner)
+                or not router.sources.is_authorized(chat)
+            ):
+                return
+            state = router.service.status()
+            if state["paused"] or state["emergency_stop"] or not state["running"]:
+                return
+            result = intake.accept(
+                source_telegram_id=chat,
+                telegram_message_id=event.id,
+                body=event.raw_text or "",
+                received_at=event.date,
+            )
+            await notify("message_received")
+            await notify(
+                {
+                    "queued": "message_parsed",
+                    "duplicate": "duplicate",
+                    "suspended": "market_unknown",
+                }.get(result["state"], "message_rejected")
+            )
+
+        try:
+            await notify("service_start")
+            poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
+            try:
+                await asyncio.wait(
+                    [poll, client.disconnected], return_when=asyncio.FIRST_COMPLETED
+                )
+                if not poll.done():
+                    await notify("telegram_disconnect")
+                    raise ConnectionError
+                await poll
+                return router.restart
+            finally:
+                poll.cancel()
+                await asyncio.gather(poll, return_exceptions=True)
+                await notify("service_stop")
+        finally:
+            await bot.session.close()
     finally:
-        db.close()
+        await client.disconnect()
+
+
+def main():
+    os.umask(0o077)
+    logging.getLogger().handlers = [logging.NullHandler()]
+    log = configure_logging()
+    if not network_allowed():
+        log.info("network_disabled")
+        return
+    try:
+        db = Database(os.environ["POLYGUN_DB"])
+        try:
+            restart = asyncio.run(run(boot(db, int(os.environ["POLYGUN_OWNER_ID"]))))
+        finally:
+            db.close()
+        if restart:
+            raise SystemExit(75)
+    except Exception:
+        log.error("runtime_failure")
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":
