@@ -1,4 +1,4 @@
-🔫 POLYGUN-BRIDGE
+# 🔫 POLYGUN-BRIDGE
 
 Independent Telegram Integration & Management System for PolyGun
 
@@ -6,7 +6,7 @@ Python · Telethon · Aiogram · SQLite · Linux · Self-Hosted · 24/7
 
 Versione: 0.1.0
 Stato: In progettazione
-Distribuzione: Privata
+Distribuzione: uso personale; repository attualmente pubblico
 Ambiente: Linux
 Licenza: Proprietaria — tutti i diritti riservati
 
@@ -272,17 +272,21 @@ Importo: $1,10.
 
 Commissione standard: $0,011.
 
-Costo complessivo teorico: $1,111.
+Costo complessivo teorico: $1,111, esclusi eventuali costi aggiuntivi Polymarket.
+
+Secondo il supporto PolyGun, le commissioni non vengono arrotondate. Esistono anche commissioni Polymarket, visualizzate on-chain insieme alle commissioni del servizio sotto la denominazione «PolyGun Fees». Il costo totale effettivo resta da verificare mediante riscontro delle transazioni personali.
 
 Informazioni da confermare
 
-- Arrotondamento delle commissioni.
 - Condizioni esatte della commissione ridotta.
-- Eventuali commissioni aggiuntive Polymarket.
+- Importo e condizioni delle commissioni aggiuntive Polymarket.
 - Eventuali costi di rete.
 - Tolleranza di slippage.
-- Gestione delle variazioni di prezzo.
 - Disponibilità di impostazioni relative allo slippage.
+
+### Prezzo e slippage
+
+Il prezzo mostrato nel mercato non garantisce il prezzo medio di esecuzione. Il supporto conferma che gli ordini a mercato dipendono dalla profondità del book: se il livello a $0,50 contiene solo 100 shares, un acquisto di 200 shares può avere un prezzo medio superiore. La disponibilità di una tolleranza massima configurabile non è ancora confermata.
 
 I valori economici non devono essere considerati immutabili.
 
@@ -773,7 +777,9 @@ Restano da verificare:
 - Condizioni applicabili di Polymarket.
 - Eventuali limitazioni territoriali.
 - Requisiti normativi.
-- Condizioni per una futura distribuzione commerciale.
+- Requisiti legali e condizioni degli altri servizi per una futura distribuzione commerciale.
+
+Il supporto PolyGun ha dichiarato di non porre restrizioni al modello di distribuzione indipendente self-hosted descritto, inclusa la vendita di licenze. Tale risposta non equivale a una licenza formale, né a un'autorizzazione da parte di Telegram, Polymarket o autorità competenti.
 
 ---
 
@@ -790,7 +796,7 @@ Non è previsto inizialmente:
 - La gestione delle credenziali di altri utenti.
 - Un sito web commerciale.
 
-Un'eventuale distribuzione futura potrà avvenire mediante licenza software self-hosted, previa verifica delle autorizzazioni e dei requisiti legali applicabili.
+Un'eventuale distribuzione futura potrà avvenire mediante licenza software self-hosted. Il supporto PolyGun non ha indicato restrizioni per tale modello; restano da verificare gli altri requisiti contrattuali e legali applicabili. La priorità attuale resta lo sviluppo e il collaudo per uso personale.
 
 Ogni eventuale installazione sarà indipendente e gestita dal rispettivo proprietario.
 
