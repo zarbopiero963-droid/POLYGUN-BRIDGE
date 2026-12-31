@@ -1,0 +1,19 @@
+[Unit]
+Description=POLYGUN-BRIDGE Telegram service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=polygun
+Group=polygun
+EnvironmentFile=/etc/polygun-bridge/bridge.env
+WorkingDirectory=/opt/polygun-bridge/app
+ExecStart=/opt/polygun-bridge/.venv/bin/python -m polygun_bridge.runtime
+Restart=on-failure
+RestartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

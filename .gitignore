@@ -1,0 +1,34 @@
+# Local secrets and authentication state
+.env
+.env.*
+!.env.example
+*.session
+*.session-*
+*.session.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials/
+secrets/
+private/
+# Local databases and data
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+data/
+backups/
+logs/
+*.log
+# Python local files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+dist/
+build/
