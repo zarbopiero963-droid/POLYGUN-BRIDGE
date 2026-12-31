@@ -1,7 +1,8 @@
 """Owner-initiated read-only navigation. Never click by fuzzy text."""
 
 import asyncio
-import time
+from telethon import events
+from .wait import check_wait, defer
 
 from telethon.errors import FloodWaitError
 
@@ -15,16 +16,11 @@ class Reader:
     def __init__(self, client, peer, service):
         self.client, self.peer, self.service = client, peer, service
         self.lock = asyncio.Lock()
-        self.until = 0
 
     def check(self):
+        check_wait(self.service.db, self.peer.id)
         state = self.service.status()
-        if (
-            not state["running"]
-            or state["paused"]
-            or state["emergency_stop"]
-            or time.monotonic() < self.until
-        ):
+        if not state["running"] or state["paused"] or state["emergency_stop"]:
             raise MenuMismatch
 
     async def consult(self, actor, command):
@@ -39,7 +35,7 @@ class Reader:
                 async with asyncio.timeout(25):
                     return await self.read(command)
             except FloodWaitError as exc:
-                self.until = time.monotonic() + exc.seconds
+                defer(self.service.db, self.peer.id, exc)
                 raise MenuMismatch from None
 
     async def read(self, command):
@@ -56,6 +52,11 @@ class Reader:
                 self.check()
                 sent = await conv.send_message(url, link_preview=False)
                 reply = await conv.get_response(sent)
+                if (
+                    getattr(reply, "reply_to_msg_id", None) != sent.id
+                    or reply.id <= sent.id
+                ):
+                    raise MenuMismatch
             else:
                 last = (await self.client.get_messages(self.peer, limit=1))[0]
                 if last.out or last.sender_id != self.peer.id:
@@ -78,8 +79,49 @@ class Reader:
                 ):
                     raise MenuMismatch
                 self.check()
-                await buttons[labels.index(INFO_ACTIONS[cmd[1:]])].click()
-                reply = await conv.get_response(last.id)
+                button = buttons[labels.index(INFO_ACTIONS[cmd[1:]])]
+                reply = await self.callback_reply(conv, last, button)
             if reply.sender_id != self.peer.id or not reply.raw_text or reply.out:
                 raise MenuMismatch
-            return None
+            if reply.chat_id != self.peer.id or reply.fwd_from or reply.via_bot_id:
+                raise MenuMismatch
+            return reply
+
+    async def callback_reply(self, conv, anchor, button):
+        # Register before the click to catch edits arriving before the callback answer.
+        edited = asyncio.get_running_loop().create_future()
+
+        async def changed(event):
+            msg = event.message
+            if (
+                msg.id == anchor.id
+                and msg.raw_text != anchor.raw_text
+                and not edited.done()
+            ):
+                edited.set_result(msg)
+
+        self.client.add_event_handler(
+            changed, events.MessageEdited(chats=self.peer, incoming=True)
+        )
+        response = None
+        try:
+            self.check()
+            await button.click()
+            response = asyncio.ensure_future(conv.get_response(anchor.id))
+            done, _ = await asyncio.wait(
+                (edited, response), return_when=asyncio.FIRST_COMPLETED
+            )
+            if len(done) != 1:
+                raise MenuMismatch
+            if edited in done:
+                return edited.result()
+            reply = response.result()
+            if reply.id <= anchor.id or reply.reply_to_msg_id != anchor.id:
+                raise MenuMismatch
+            return reply
+        finally:
+            self.client.remove_event_handler(changed)
+            edited.cancel()
+            if response is not None:
+                response.cancel()
+                await asyncio.gather(response, return_exceptions=True)

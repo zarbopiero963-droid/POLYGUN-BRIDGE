@@ -1,5 +1,7 @@
 import asyncio
 import logging
+import sqlite3
+from .notifications.delivery import Delivery
 import os
 from pathlib import Path
 
@@ -52,39 +54,66 @@ def client_from_env():
 async def run(router):
     client = client_from_env()
     owner = router.service.owner_id
-    await client.connect()
+    registry = configured(client, router.service, os.environ)
+    router.registry = registry
+    bot, dp = build_dispatcher(router, os.environ["MANAGEMENT_BOT_TOKEN"], registry)
+    notify = Delivery(bot, owner, router.prefs)
+    router.notify = notify
+    registry.notify = notify
     try:
+        await client.connect()
         if not await client.is_user_authorized() or (await client.get_me()).id != owner:
+            await notify("auth_error")
             raise PermissionError
-        registry = configured(client, router.service, os.environ)
-        router.registry = registry
+        await bot.get_me()
         peers = {s.adapter.manifest.telegram_id for s in registry.slots.values()}
-        bot, dp = build_dispatcher(
-            router,
-            os.environ["MANAGEMENT_BOT_TOKEN"],
-            registry,
-        )
         router.connected = client.is_connected
         intake = Intake(router.db, router.sources)
-
-        async def notify(key):
-            if router.prefs.enabled(key):
-                try:
-                    await bot.send_message(owner, key)
-                except Exception:
-                    configure_logging().warning("notification_failure")
+        invocation = os.getenv("INVOCATION_ID")
+        gate = Path("/opt/polygun-bridge/maintenance")
+        if invocation and invocation.isalnum():
+            ready = router.db.path.parent / ("ready-" + invocation)
+            ready.touch(mode=0o600, exist_ok=False)
+            try:
+                async with asyncio.timeout(90):
+                    while gate.exists():
+                        await asyncio.sleep(0.2)
+            finally:
+                ready.unlink(missing_ok=True)
+        elif gate.exists():
+            raise RuntimeError("maintenance")
 
         async def monitor():
             previous = []
+            connected = True
+            counter = 0
             while True:
+                online = client.is_connected()
+                if online != connected:
+                    await notify(
+                        "telegram_reconnect" if online else "telegram_disconnect"
+                    )
+                    connected = online
+                counter += 1
+                if counter % 12:
+                    await asyncio.sleep(5)
+                    continue
                 alarms = snapshot().alarms(**router.thresholds())
                 if alarms and alarms != previous:
                     await notify("vps_resources")
                 previous = alarms
-                await asyncio.sleep(60)
+                await asyncio.sleep(5)
 
         @client.on(events.NewMessage())
         async def receive(event):
+            try:
+                await process(event)
+            except sqlite3.Error:
+                router.db._conn.rollback()
+                await notify("database_error")
+                configure_logging().error("intake_failure")
+
+        async def process(event):
             chat = str(event.chat_id)
             if (
                 event.chat_id in peers | {bot.id, 777000}
@@ -111,6 +140,10 @@ async def run(router):
             )
 
         try:
+            if router.db.get_setting("booted"):
+                await notify("restart")
+            else:
+                router.db.set_setting("booted", "1")
             await notify("service_start")
             connections = [
                 asyncio.create_task(registry.connect(k)) for k in registry.slots
@@ -137,9 +170,15 @@ async def run(router):
                 await asyncio.gather(poll, watchdog, return_exceptions=True)
                 await notify("service_stop")
         finally:
-            await bot.session.close()
+            router.registry = None
+    except sqlite3.Error:
+        await notify("database_error")
+        raise
     finally:
-        await client.disconnect()
+        try:
+            await client.disconnect()
+        finally:
+            await bot.session.close()
 
 
 def main():

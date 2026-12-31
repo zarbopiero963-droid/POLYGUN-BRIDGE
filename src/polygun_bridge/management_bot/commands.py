@@ -1,3 +1,4 @@
+from pathlib import Path
 import re
 import sqlite3
 from dataclasses import asdict
@@ -46,6 +47,7 @@ class ManagementRouter:
         self.db = service.db
         self.sources = SourceRegistry(self.db)
         self.prefs = NotificationPrefs(self.db)
+        self.notify = None
         self.restart = False
         self.registry = None
         self.connected = lambda: False
@@ -69,10 +71,17 @@ class ManagementRouter:
                 if not self.registry:
                     return "Nessun provider"
                 return self.registry.control(actor, args if cmd == "/providers" else [])
-            if cmd in ("/backup", "/updates"):
-                return (
-                    "Manutenzione locale riservata al titolare. Vedi docs/OPERATIONS.md"
+            if cmd == "/backup":
+                report = Path("/opt/polygun-bridge/backup.status")
+                stamp = (
+                    report.read_text().strip()
+                    if report.is_file()
+                    else "nessun rapporto"
                 )
+                return f"Ultimo backup cifrato UTC {stamp}. Ripristino locale a servizio fermo."
+            if cmd == "/updates":
+                current = Path("/opt/polygun-bridge/current").resolve()
+                return f"Release {current.name} · {s.status()['version']} · archivi di rollback {len(list(current.parent.glob('release.*.sealed')))}. Aggiornamento locale con SHA revisionato."
             if cmd == "/version":
                 return s.status()["version"]
             if cmd == "/system":

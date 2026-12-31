@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import asyncio
 from dataclasses import dataclass
-from ..mapping import save
+from ..mapping import save, normalize
 from ..security.access import assert_owner
 from .base import Adapter, State, Result
 
@@ -19,6 +19,7 @@ class Slot:
 
 class Registry:
     def __init__(self, service):
+        self.notify = None
         self.service = service
         self.db = service.db
         self.slots = {}
@@ -78,6 +79,10 @@ class Registry:
                 return
             except (ConnectionError, TimeoutError):
                 continue
+            except PermissionError:
+                if self.notify:
+                    await self.notify("auth_error")
+                return
             except Exception:
                 return
 
@@ -183,11 +188,26 @@ class Registry:
                     expected=cmd,
                 )
                 state = "received"
-                return "Dati validati e registrati."
+                values = normalize(result.payload).model_dump(
+                    mode="json", exclude_none=True
+                )
+                return (
+                    key
+                    + " · "
+                    + cmd
+                    + "\n"
+                    + "\n".join(f"{k}: {v}" for k, v in values.items())
+                )
             state = "unknown"
             return "Risposta non verificata. Controlla la chat originale."
-        except (ConnectionError, TimeoutError):
+        except (ConnectionError, TimeoutError) as error:
             slot.connected = False
+            if self.notify:
+                await self.notify(
+                    "timeout"
+                    if isinstance(error, TimeoutError)
+                    else "telegram_disconnect"
+                )
             raise
         finally:
             slot.task = None

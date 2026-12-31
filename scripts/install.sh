@@ -6,12 +6,15 @@ case "$ID-$VERSION_ID" in debian-12|ubuntu-24.04) ;; *) exit 2;; esac
 PY=${PYTHON312:-python3.12}
 "$PY" -c 'import sys,sqlite3; assert sys.version_info[:2]==(3,12) and hasattr(sqlite3.Connection,"serialize")'
 cd "$(dirname "$0")/.."
+. ./scripts/tls.sh
 prefix=/opt/polygun-bridge
 data=/var/lib/polygun-bridge
 [ ! -e "$prefix/current" ] || exit 3
 if ! id polygun >/dev/null 2>&1; then
  useradd --system --user-group --home-dir "$data" --shell /usr/sbin/nologin polygun
 fi
+[ "$(df -Pk /opt | awk 'END{print $4}')" -ge 524288 ] || exit 4
+[ "$(awk '/^MemTotal:/{print $2}' /proc/meminfo)" -ge 524288 ] || exit 4
 install -d -m 755 "$prefix"
 install -d -o polygun -g polygun -m 700 "$data"
 install -d -m 700 /etc/polygun-bridge

@@ -1,3 +1,6 @@
+from telethon.errors import FloodWaitError
+from ..polygun.wait import check_wait, defer
+from ..polygun.response import extract
 from ..polygun.fees import MIN_ORDER_USD
 from ..polygun.live import Reader
 from ..polygun.catalog import INFO_ACTIONS, MenuMismatch
@@ -15,8 +18,8 @@ class Provider:
             id="polygun",
             name="PolyGun",
             minimum=str(MIN_ORDER_USD),
-            adapter="1",
-            mapping="1",
+            adapter="2",
+            mapping="2",
             telegram_id=int(env["POLYGUN_BOT_ID"]),
             docs="https://polygun.gitbook.io/polygun-docs/llms.txt",
             capabilities={
@@ -30,7 +33,12 @@ class Provider:
         )
 
     async def connect(self):
-        peer = await self.client.get_entity(self.username)
+        check_wait(self.service.db, self.manifest.telegram_id)
+        try:
+            peer = await self.client.get_entity(self.username)
+        except FloodWaitError as exc:
+            defer(self.service.db, self.manifest.telegram_id, exc)
+            raise
         if (
             not peer.bot
             or peer.id != self.manifest.telegram_id
@@ -41,10 +49,16 @@ class Provider:
 
     async def read(self, action, argument):
         try:
-            await self.reader.consult(
+            reply = await self.reader.consult(
                 self.service.owner_id,
                 "/" + action + (" " + argument if argument else ""),
             )
         except MenuMismatch:
             return Result(state="changed")
+        try:
+            payload = extract(action, reply, argument)
+        except ValueError:
+            return Result(state="unknown")
+        if payload:
+            return Result(state="received", payload=payload)
         return Result(state="unknown")

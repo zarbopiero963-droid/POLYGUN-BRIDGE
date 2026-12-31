@@ -38,10 +38,24 @@ def build_dispatcher(router, token, reader=None):
         if text.split()[:1] and text.split()[0] in INFO:
             try:
                 result = await reader.consult(actor, text)
+                if router.notify:
+                    await router.notify(
+                        "market_unknown"
+                        if result.startswith("Risposta non verificata")
+                        else "polygun_reply"
+                    )
             except Exception:
                 result = "Consultazione non confermata. Controlla la chat originale."
         else:
             result = router.handle(actor, text)
+            if router.notify and result.startswith("Arresto locale"):
+                await router.notify("emergency_stop")
+            if (
+                router.notify
+                and text.split()[:2] == ["/sources", "add"]
+                and result.startswith("/sources")
+            ):
+                await router.notify("source_added")
             if (
                 reader
                 and text.startswith("/providers on ")
@@ -58,7 +72,7 @@ def build_dispatcher(router, token, reader=None):
             keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
             resize_keyboard=True,
         )
-        await message.answer(result[:4000], reply_markup=menu)
+        await message.answer(result[:4000], reply_markup=menu, protect_content=True)
         if router.restart:
             await dispatcher.stop_polling()
 

@@ -78,3 +78,26 @@ class AccountRecord(Record):
         ):
             raise ValueError("balance")
         return self
+
+
+class Statement(Record):
+    """Aggregates without asserting individual positions or orders."""
+
+    kind: Literal["portfolio_summary", "orders_summary"]
+    total_volume: Positive | None = None
+    total_pnl: Amount | None = None
+    positions_value: Positive | None = None
+    locked: Positive | None = None
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        aggregate = any(
+            v is not None
+            for v in (self.total_volume, self.total_pnl, self.positions_value)
+        )
+        if self.kind == "orders_summary":
+            if self.locked is None or aggregate:
+                raise ValueError("invalid order aggregate")
+        elif not aggregate or self.locked is not None:
+            raise ValueError("invalid portfolio aggregate")
+        return self
