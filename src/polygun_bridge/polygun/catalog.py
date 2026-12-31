@@ -40,3 +40,28 @@ def require_button(label: str) -> str:
     if label not in DOCUMENTED_BUTTONS:
         raise MenuMismatch(f"undocumented PolyGun control: {label}")
     return label
+
+
+from ..security.inline import Category
+
+# Labels from the dashboard, Buying Positions and Managing your Portfolio.
+RULES = {
+    **dict.fromkeys(
+        (
+            "Search Markets",
+            "Portfolio",
+            "Wallet",
+            "Limit Orders",
+            "View",
+            "Help & FAQs",
+        ),
+        Category.INFO,
+    ),
+    **dict.fromkeys(
+        ("Full", "Open", "Closed", "Prev", "Next", "Refresh"), Category.NAV
+    ),
+    "Settings": Category.CONFIG,
+    **dict.fromkeys(
+        ("Buy", "Sell", "Buy Yes", "Buy No", "Limit Yes", "Limit No"), Category.OWNER
+    ),
+}

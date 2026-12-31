@@ -10,11 +10,13 @@ from telethon.errors import FloodWaitError
 from polygun_bridge.parsers.messages import valid_market
 
 from .catalog import INFO_ACTIONS, MenuMismatch, DOCUMENTED_BUTTONS
-from ..mapping import menu_status
+from .catalog import RULES
+from ..security.inline import press, prohibited, sensitive
 
 
 class Reader:
-    def __init__(self, client, peer, service):
+    def __init__(self, client, peer, service, catalog=None):
+        self.catalog = catalog
         self.client, self.peer, self.service = client, peer, service
         self.lock = asyncio.Lock()
 
@@ -50,6 +52,8 @@ class Reader:
             raise MenuMismatch
         async with self.client.conversation(self.peer, timeout=18) as conv:
             if url:
+                if prohibited(url) or sensitive(url):
+                    raise MenuMismatch
                 self.check()
                 sent = await conv.send_message(url, link_preview=False)
                 reply = await conv.get_response(sent)
@@ -68,6 +72,11 @@ class Reader:
                 last = messages[0]
                 if last.out or last.sender_id != self.peer.id:
                     raise MenuMismatch
+                if last.chat_id != self.peer.id or last.fwd_from or last.via_bot_id:
+                    raise MenuMismatch
+                screen = self.catalog.observe(last) if self.catalog else None
+                if prohibited(getattr(last, "raw_text", "") or ""):
+                    raise MenuMismatch
                 buttons = [
                     b
                     for row in last.buttons or []
@@ -75,34 +84,31 @@ class Reader:
                     if isinstance(b.data, bytes) and b.data
                 ]
                 labels = [b.text for b in buttons]
-                if (
-                    menu_status([v for v in DOCUMENTED_BUTTONS if v in labels], labels)
-                    != "matched"
-                ):
-                    raise MenuMismatch
-                if any(
-                    labels.count(INFO_ACTIONS[k]) != 1
-                    for k in ("markets", "portfolio", "orders", "balance")
-                ):
-                    raise MenuMismatch
                 self.check()
-                button = buttons[labels.index(INFO_ACTIONS[cmd[1:]])]
-                # Prefer already visible dashboard aggregates over additional interactions.
-                if (
-                    cmd in ("/balance", "/orders")
-                    and getattr(last, "raw_text", None)
-                    and extract(cmd[1:], last)
-                ):
+                if getattr(last, "raw_text", None) and extract(cmd[1:], last):
                     reply = last
                 else:
-                    reply = await self.callback_reply(conv, last, button)
+                    if any(
+                        labels.count(INFO_ACTIONS[k]) != 1
+                        for k in ("markets", "portfolio", "orders", "balance")
+                    ):
+                        raise MenuMismatch
+                    button = buttons[labels.index(INFO_ACTIONS[cmd[1:]])]
+                    reply = await self.callback_reply(conv, last, button, cmd[1:])
+                    if self.catalog:
+                        target = self.catalog.observe(reply, parent=last.id)
+                        self.catalog.associate(screen, button, target)
             if reply.sender_id != self.peer.id or not reply.raw_text or reply.out:
                 raise MenuMismatch
             if reply.chat_id != self.peer.id or reply.fwd_from or reply.via_bot_id:
                 raise MenuMismatch
+            if prohibited(reply.raw_text):
+                raise MenuMismatch
+            if self.catalog and url:
+                self.catalog.observe(reply, parent=sent.id)
             return reply
 
-    async def callback_reply(self, conv, anchor, button):
+    async def callback_reply(self, conv, anchor, button, action):
         # Register before the click to catch edits arriving before the callback answer.
         edited = asyncio.get_running_loop().create_future()
 
@@ -121,7 +127,9 @@ class Reader:
         response = None
         try:
             self.check()
-            await button.click()
+            await press(
+                "polygun", self.peer.id, "3", "dashboard", action, button, RULES
+            )
             response = asyncio.ensure_future(conv.get_response(anchor.id))
             done, _ = await asyncio.wait(
                 (edited, response), return_when=asyncio.FIRST_COMPLETED

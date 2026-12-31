@@ -1,4 +1,8 @@
 from decimal import Decimal
+import re
+import time
+from ..security.inline import prohibited
+from .screens import page
 
 """One owner, independent adapter lifecycles and scoped receipts."""
 
@@ -15,6 +19,8 @@ class Slot:
     timeout: float
     connected: bool = False
     task: asyncio.Task | None = None
+    reconnect: asyncio.Task | None = None
+    retry_at: float = 0
 
 
 class Registry:
@@ -28,6 +34,11 @@ class Registry:
 
     def register(self, adapter: Adapter, timeout=30):
         m = adapter.manifest
+        if any(
+            not re.fullmatch("view_[a-z0-9_]{1,24}", k) or prohibited(k)
+            for k in m.views
+        ):
+            raise ValueError("unsafe view")
         if m.id in self.slots or not 0 < timeout <= 120:
             raise ValueError
         scope = self.scope(m.id)
@@ -76,6 +87,7 @@ class Registry:
                 async with asyncio.timeout(slot.timeout):
                     await slot.adapter.connect()
                 slot.connected = not self.paused(key)
+                slot.retry_at = 0
                 return
             except (ConnectionError, TimeoutError):
                 continue
@@ -84,7 +96,14 @@ class Registry:
                     await self.notify("auth_error")
                 return
             except Exception:
+                slot.retry_at = getattr(slot.adapter, "retry_at", lambda: 0)()
                 return
+
+    def retry_due(self):
+        for key, slot in self.slots.items():
+            if slot.retry_at and slot.retry_at <= time.time() and not self.paused(key):
+                slot.retry_at = 0
+                self.schedule(key)
 
     def actions(self):
         slot = self.slots.get(self.selected)
@@ -96,10 +115,32 @@ class Registry:
         return {
             "/" + k
             for k, v in slot.adapter.manifest.capabilities.items()
-            if k in ("markets", "balance", "portfolio", "orders")
+            if (
+                k in ("markets", "balance", "portfolio", "orders")
+                or k in slot.adapter.manifest.views
+            )
             and v.state in (State.YES, State.PARTIAL)
             and v.evidence
         }
+
+    def catalog_page(self, actor, number=1):
+        assert_owner(actor, self.service.owner_id)
+        if self.selected not in self.slots:
+            return "Nessun provider selezionato"
+        return page(self.db, self.scope(self.selected), number)
+
+    def schedule(self, key):
+        slot = self.slots[key]
+        if not slot.reconnect or slot.reconnect.done():
+            slot.reconnect = asyncio.create_task(self.connect(key))
+        return slot.reconnect
+
+    async def manage(self, actor, args):
+        result = self.control(actor, args)
+        if args and args[0] == "on":
+            await self.schedule(args[1])
+            return self.control(actor, [])
+        return result
 
     def control(self, actor, args):
         assert_owner(actor, self.service.owner_id)
@@ -116,6 +157,10 @@ class Registry:
                         (int(op == "off"), *self.scope(key)),
                     )
                 if op == "off":
+                    slot.retry_at = 0
+                    if slot.reconnect and not slot.reconnect.done():
+                        slot.reconnect.cancel()
+                        slot.reconnect = None
                     slot.connected = False
                     if slot.task:
                         slot.task.cancel()
@@ -185,7 +230,7 @@ class Registry:
                     scope,
                     result.payload,
                     slot.adapter.manifest.mapping,
-                    expected=cmd,
+                    expected="/" + slot.adapter.manifest.views.get(cmd[1:], cmd[1:]),
                 )
                 state = "received"
                 values = normalize(result.payload).model_dump(
@@ -198,10 +243,23 @@ class Registry:
                     + "\n"
                     + "\n".join(f"{k}: {v}" for k, v in values.items())
                 )
+            deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
+            if deadline > time.time():
+                slot.connected = False
+                slot.retry_at = deadline
+                return "Provider temporaneamente sospeso per limite Telegram."
             state = "unknown"
+            if result.state == "changed":
+                with self.db._conn:
+                    self.db.execute(
+                        "INSERT INTO events(level,code,detail) VALUES('warning','menu_unverified',?)",
+                        (key,),
+                    )
+                return "Risposta non verificata. Apri manualmente la schermata informativa e ripeti la lettura. Vedi /inline."
             return "Risposta non verificata. Controlla la chat originale."
         except (ConnectionError, TimeoutError) as error:
             slot.connected = False
+            self.schedule(key)
             if self.notify:
                 await self.notify(
                     "timeout"
@@ -216,6 +274,21 @@ class Registry:
                     "UPDATE consultations SET state=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='pending'",
                     (state, receipt),
                 )
+
+    def observe(self, message):
+        status = self.service.status()
+        if not status["running"] or status["paused"] or status["emergency_stop"]:
+            return
+        for key, slot in self.slots.items():
+            if (
+                slot.adapter.manifest.telegram_id != message.chat_id
+                or not slot.connected
+                or self.paused(key)
+            ):
+                continue
+            catalog = getattr(slot.adapter, "catalog", None)
+            if catalog:
+                catalog.observe(message)
 
     def cancel(self):
         for slot in self.slots.values():

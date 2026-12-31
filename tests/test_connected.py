@@ -93,7 +93,7 @@ def test_notifications(router):
     bot.send_message.assert_awaited_once_with(1, "emergency_stop", protect_content=True)
 
 
-def test_edited_dashboard(router):
+def test_edited_dashboard(router, reviewed_fixture):
     client = MagicMock()
     client.get_entity = AsyncMock(return_value=NS(id=7, username="synthetic", bot=True))
     buttons = [
@@ -104,6 +104,10 @@ def test_edited_dashboard(router):
         out=False,
         id=4,
         raw_text="before",
+        chat_id=7,
+        fwd_from=None,
+        via_bot_id=None,
+        reply_to_msg_id=None,
         edit_date=None,
         date=datetime.now(UTC),
         buttons=[buttons],

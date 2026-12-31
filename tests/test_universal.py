@@ -275,6 +275,6 @@ def test_restore_v2(tmp_path):
     restore(tmp_path / "copy", tmp_path / "restored", key)
     db = Database(tmp_path / "restored")
     assert db.execute("SELECT body FROM polygun_responses").fetchone()[0] == "legacy"
-    assert db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 3
+    assert db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 4
     assert db.execute("SELECT paused FROM service_state").fetchone()[0] == 1
     db.close()

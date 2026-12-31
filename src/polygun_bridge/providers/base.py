@@ -37,6 +37,7 @@ class Manifest(BaseModel):
     docs: HttpUrl | None = None
     capabilities: dict[str, Capability]
     limits: tuple[str, ...] = ()
+    views: dict[str, Literal["markets", "balance", "portfolio", "orders"]] = {}
     menus: dict[str, tuple[str, ...]] = {}
     formats: tuple[str, ...] = ()
     errors: tuple[str, ...] = ()

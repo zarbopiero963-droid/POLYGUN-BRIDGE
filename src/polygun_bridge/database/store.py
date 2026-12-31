@@ -8,7 +8,7 @@ from pathlib import Path
 
 from polygun_bridge import __version__
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -124,7 +124,7 @@ class Database:
         row = self._conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()
-        if row["v"] not in (None, 1, 2, SCHEMA_VERSION):
+        if row["v"] not in (None, 1, 2, 3, SCHEMA_VERSION):
             raise RuntimeError("unsupported schema")
         if row["v"] is None:
             self._conn.execute(
@@ -148,10 +148,14 @@ class Database:
                     "INSERT INTO schema_migrations(version) VALUES (?)",
                     (2,),
                 )
-        if row["v"] != SCHEMA_VERSION:
+        if row["v"] in (None, 1, 2):
             from .v3 import SQL
 
             self._conn.executescript(SQL)
+        if row["v"] != SCHEMA_VERSION:
+            from .v4 import SQL as migration_four
+
+            self._conn.executescript(migration_four)
         self.execute(
             "UPDATE service_state SET version=? WHERE id=1 AND version<>?",
             (__version__, __version__),

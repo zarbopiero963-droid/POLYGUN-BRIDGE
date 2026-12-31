@@ -3,7 +3,8 @@ from ..polygun.wait import check_wait, defer
 from ..polygun.response import extract
 from ..polygun.fees import MIN_ORDER_USD
 from ..polygun.live import Reader
-from ..polygun.catalog import INFO_ACTIONS, MenuMismatch
+from ..polygun.catalog import INFO_ACTIONS, MenuMismatch, RULES
+from .screens import Catalog
 from .base import Manifest, Capability, State, Evidence, Result
 
 
@@ -18,8 +19,8 @@ class Provider:
             id="polygun",
             name="PolyGun",
             minimum=str(MIN_ORDER_USD),
-            adapter="2",
-            mapping="2",
+            adapter="3",
+            mapping="3",
             telegram_id=int(env["POLYGUN_BOT_ID"]),
             docs="https://polygun.gitbook.io/polygun-docs/llms.txt",
             capabilities={
@@ -28,8 +29,22 @@ class Provider:
                 )
                 for k in actions
             },
-            menus={"dashboard": tuple(INFO_ACTIONS[k] for k in actions)},
+            menus={
+                "dashboard": tuple(INFO_ACTIONS[k] for k in actions),
+                "portfolio": ("Full", "Open", "Closed"),
+            },
             limits=("Navigazione informativa, contenuto non verificato",),
+        )
+
+        self.catalog = Catalog(
+            service.db, ("polygun", str(service.owner_id)), self.manifest, RULES
+        )
+
+    def retry_at(self):
+        from ..polygun.wait import deadline_key
+
+        return float(
+            self.service.db.get_setting(deadline_key(self.manifest.telegram_id), "0")
         )
 
     async def connect(self):
@@ -45,7 +60,7 @@ class Provider:
             or peer.username.casefold() != self.username.casefold()
         ):
             raise PermissionError
-        self.reader = Reader(self.client, peer, self.service)
+        self.reader = Reader(self.client, peer, self.service, self.catalog)
 
     async def read(self, action, argument):
         try:
@@ -53,7 +68,7 @@ class Provider:
                 self.service.owner_id,
                 "/" + action + (" " + argument if argument else ""),
             )
-        except (MenuMismatch, ValueError):
+        except (MenuMismatch, ValueError, PermissionError):
             return Result(state="changed")
         try:
             payload = extract(action, reply, argument)

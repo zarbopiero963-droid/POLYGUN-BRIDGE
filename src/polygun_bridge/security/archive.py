@@ -69,6 +69,10 @@ def restore(source, target, key, replace=False):
                 from ..database.v3 import SQL
 
                 db.executescript(SQL)
+            if version in (2, 3):
+                from ..database.v4 import SQL as migration_four
+
+                db.executescript(migration_four)
             elif version != SCHEMA_VERSION:
                 raise ValueError
             db.execute(

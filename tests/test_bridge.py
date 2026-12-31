@@ -230,15 +230,22 @@ def test_fees():
 
 def test_migration(router):
     db = router.db
-    db.execute("DELETE FROM schema_migrations WHERE version=3")
+    db.execute("DELETE FROM schema_migrations WHERE version>=3")
     db.execute("DROP TRIGGER source_audit")
     db.execute("DROP TRIGGER notification_audit")
-    for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
+    for table in (
+        "controls",
+        "screens",
+        "snapshots",
+        "mappings",
+        "consultations",
+        "provider_accounts",
+    ):
         db.execute("DROP TABLE " + table)
     db.commit()
     db.migrate()
     db.migrate()
-    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 3
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 4
     assert router.sources.is_authorized("-42")
 
 
@@ -256,7 +263,7 @@ def test_system(router):
 
 
 @pytest.mark.parametrize("mismatch", [False, True])
-def test_menu(router, mismatch):
+def test_menu(router, mismatch, reviewed_fixture):
     client = MagicMock()
     buttons = [
         NS(data=b"test", text=t, click=AsyncMock())
@@ -265,7 +272,17 @@ def test_menu(router, mismatch):
     if mismatch:
         buttons.pop()
     client.get_messages = AsyncMock(
-        return_value=[NS(out=False, sender_id=7, buttons=[buttons], id=2)]
+        return_value=[
+            NS(
+                out=False,
+                sender_id=7,
+                chat_id=7,
+                fwd_from=None,
+                via_bot_id=None,
+                buttons=[buttons],
+                id=2,
+            )
+        ]
     )
     conv = client.conversation.return_value.__aenter__.return_value
     conv.get_response = AsyncMock(

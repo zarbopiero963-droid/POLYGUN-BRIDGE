@@ -102,6 +102,7 @@ async def run(router):
                     ):
                         await notify("update_available")
                         router.db.set_setting("notified_update", sha)
+                registry.retry_due()
                 online = client.is_connected()
                 if online != connected:
                     await notify(
@@ -127,7 +128,18 @@ async def run(router):
                 await notify("database_error")
                 configure_logging().error("intake_failure")
 
+        @client.on(events.MessageEdited(incoming=True))
+        async def edited(event):
+            if event.chat_id in peers:
+                try:
+                    registry.observe(event.message)
+                except sqlite3.Error:
+                    await notify("database_error")
+
         async def process(event):
+            if event.chat_id in peers:
+                registry.observe(event.message)
+                return
             chat = str(event.chat_id)
             if (
                 event.chat_id in peers | {bot.id, 777000}
@@ -159,9 +171,7 @@ async def run(router):
             else:
                 router.db.set_setting("booted", "1")
             await notify("service_start")
-            connections = [
-                asyncio.create_task(registry.connect(k)) for k in registry.slots
-            ]
+            connections = [registry.schedule(k) for k in registry.slots]
             watchdog = asyncio.create_task(monitor())
             poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
             try:
@@ -175,6 +185,9 @@ async def run(router):
                 await poll
                 return router.restart
             finally:
+                connections.extend(
+                    slot.reconnect for slot in registry.slots.values() if slot.reconnect
+                )
                 for task in connections:
                     task.cancel()
                 registry.cancel()

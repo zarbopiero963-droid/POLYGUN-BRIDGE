@@ -4,6 +4,7 @@ import json
 import re
 from decimal import Decimal
 from ..mapping import normalize
+from ..security.inline import sensitive, prohibited
 from ..parsers.messages import valid_market
 
 LABELS = {
@@ -31,7 +32,11 @@ def market_links(message):
     links.update(
         getattr(button, "url", None) for row in message.buttons or [] for button in row
     )
-    return sorted(link for link in links if valid_market(link))
+    return sorted(
+        link
+        for link in links
+        if valid_market(link) and not sensitive(link) and not prohibited(link)
+    )
 
 
 def extract(action, message, url=None):
