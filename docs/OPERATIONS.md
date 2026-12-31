@@ -73,3 +73,15 @@ Il comando /sources format ID json:link usa il campo link come URL. La presenza 
 3. Aprire personalmente nel provider la schermata informativa. Non aprire pagine di esportazione o prelievo.
 4. Usare /inline oppure /inline 2 per consultare le pagine locali. I pulsanti locali non modificano la schermata del provider. Le coordinate sono tastiera.riga.colonna.
 5. Richiedere la lettura del dato visibile. Se non riconosciuto, il risultato resta incerto. Nessuna procedura gestionale consente di autorizzare callback o di inviare dati ai campi di input.
+
+## Schermate e recupero dei guasti
+
+Nella chat privata del proprietario selezionare il provider con `/providers select ID`.
+
+1. Con `/menus [pagina]` consultare dieci revisioni per pagina in ordine di registrazione. Il timestamp UTC indica l'ultima osservazione. L'ID locale identifica la revisione.
+2. Scegliere una schermata o digitare `/screen ID [pagina]`. Le coordinate partono da zero e indicano tastiera, riga e colonna. Un trattino sostituisce le etichette sconosciute o escluse. Un collegamento a una risposta diretta Telegram è distinto da una risposta attribuita a un pulsante.
+3. Usare `/changes ID [pagina]` per confrontare la revisione precedente dello stesso messaggio. Un pulsante spostato può risultare rimosso e aggiunto. Se le impronte sono omesse il confronto non può rilevarne il cambiamento. Nessuno di questi comandi contatta il provider.
+4. Controllare `/capabilities [pagina]` per stato dichiarato ed evidenze. Consultare `/connections` per lo stato corrente e l'attesa residua. `/providers on ID` avvia la connessione nel runtime e rispetta il limite Telegram anche dopo un riavvio. Dopo un errore di identità verificare localmente ID e username prima di riattivare.
+5. Con `/notify EVENTO on` o `off` configurare anche keyboard_changed, menu_ambiguous, provider_offline, provider_recovered e flood_wait. Un limite esplicito del bot gestionale accorpa per tipo le notifiche differite. Il monitor ne riprende una per ciclo e ricontrolla le preferenze. Un timeout con esito incerto può comportare la perdita della notifica.
+
+Per la ricerca tramite URL, evitare una conversazione in attesa di input. Il bridge rifiuta l'invio in presenza di richieste esplicite di risposta, messaggi uscenti, inoltrati o indicatori sensibili riconosciuti. Lo stato interno del bot remoto non è osservabile integralmente.

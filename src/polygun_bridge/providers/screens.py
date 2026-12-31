@@ -9,6 +9,15 @@ def digest(value):
     return sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
 
 
+def input_prompt(message):
+    markup = getattr(message, "reply_markup", None)
+    return bool(
+        getattr(markup, "placeholder", None)
+        or getattr(markup, "force_reply", False)
+        or type(markup).__name__ == "ReplyKeyboardForceReply"
+    )
+
+
 class Catalog:
     def __init__(self, db, scope, manifest, rules):
         self.db = db
@@ -17,6 +26,7 @@ class Catalog:
         self.rules = rules
 
     def observe(self, message, *, keyboards=None, parent=None):
+        self.event = None
         if (
             message.sender_id != self.manifest.telegram_id
             or message.chat_id != message.sender_id
@@ -32,22 +42,26 @@ class Catalog:
             for r, row in enumerate(keyboard):
                 for c, button in enumerate(row):
                     rows.append((k, r, c, *describe(button, self.rules)))
-        labels = {item[3] for item in rows}
+        labels = [item[3] for item in rows if item[6] != Category.DENY]
         matches = [
             name
             for name, required in self.manifest.menus.items()
-            if required and set(required) <= labels
+            if required and set(required) <= set(labels)
         ]
-        menu = matches[0] if len(matches) == 1 else "unclassified"
+        menu = "unclassified"
+        if matches:
+            menu = (
+                matches[0]
+                if len(matches) == 1
+                and all(labels.count(x) == 1 for x in self.manifest.menus[matches[0]])
+                else "ambiguous"
+            )
         shape = "keyboard" if rows else "text"
-        markup = getattr(message, "reply_markup", None)
-        if (
-            getattr(markup, "placeholder", None)
-            or getattr(markup, "force_reply", False)
-            or type(markup).__name__ == "ReplyKeyboardForceReply"
-        ):
+        if input_prompt(message):
             shape = "input"
         parent = parent or message.reply_to_msg_id
+        if parent == message.id:
+            parent = None
         layout = digest(
             (
                 self.manifest.mapping,
@@ -65,7 +79,7 @@ class Catalog:
             ).fetchone()
             if old and old["layout"] == layout:
                 self.db.execute(
-                    "UPDATE screens SET observed=CURRENT_TIMESTAMP,parent_message=coalesce(?,parent_message) WHERE id=?",
+                    "UPDATE screens SET observed=CURRENT_TIMESTAMP,parent_message=coalesce(parent_message,?) WHERE id=?",
                     (parent, old["id"]),
                 )
                 return old["id"]
@@ -81,16 +95,53 @@ class Catalog:
                     "INSERT INTO controls(screen,keyboard,row_no,col_no,uid,label,kind,fingerprint,classification) VALUES(?,?,?,?,?,?,?,?,?)",
                     (screen, k, r, c, uid, label, kind, fp, category),
                 )
+            if menu == "ambiguous":
+                self.event = "menu_ambiguous"
+            elif old:
+                from .history import changes
+
+                if next(changes(self.db, screen, old["id"]), None):
+                    self.event = "keyboard_changed"
             return screen
 
     def associate(self, screen, button, response):
-        if not screen or not response:
-            return
+        if not screen or not response or screen >= response:
+            return False
         label, kind, fp, category = describe(button, self.rules)
+        if (
+            category not in (Category.INFO, Category.NAV)
+            or kind != "callback"
+            or not fp
+        ):
+            return False
         with self.db._conn:
-            self.db.execute(
-                "UPDATE controls SET response_screen=? WHERE screen=? AND label=? AND kind=? AND fingerprint=?",
-                (response, screen, label, kind, fp),
+            matches = self.db.execute(
+                """
+                SELECT c.rowid FROM controls c JOIN screens s ON c.screen=s.id
+                JOIN screens t ON t.provider=s.provider AND t.account=s.account AND t.mapping=s.mapping
+                WHERE s.provider=? AND s.account=? AND s.mapping=? AND s.id=? AND t.id=?
+                AND s.menu NOT IN ('ambiguous','unclassified') AND t.menu!='ambiguous'
+                AND (t.parent_message=s.message_id OR (t.message_id=s.message_id AND t.revision=s.revision+1))
+                AND c.label=? AND c.kind=? AND c.fingerprint=? AND c.classification=?""",
+                (
+                    *self.scope,
+                    self.manifest.mapping,
+                    screen,
+                    response,
+                    label,
+                    kind,
+                    fp,
+                    category,
+                ),
+            ).fetchall()
+            if len(matches) != 1:
+                return False
+            return (
+                self.db.execute(
+                    "UPDATE controls SET response_screen=? WHERE rowid=? AND response_screen IS NULL",
+                    (response, matches[0][0]),
+                ).rowcount
+                == 1
             )
 
 

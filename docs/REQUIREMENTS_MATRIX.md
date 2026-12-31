@@ -730,3 +730,23 @@ I03 | 7,14 | Storico, coordinate, associazioni | database/v4.py, providers/scree
 I04 | 7,10 | Paginazione privata e viste dinamiche | management_bot/aiogram_bind.py | test_local_pagination, test_extra_read_view | #12 | collegata | dispatcher locale | navigazione provider bloccata senza vincoli | B
 I05 | 13 | Riattivazione e attesa per peer | providers/registry.py | test_reconnect, test_flood_reopen | #12 | collegata | sintetica | trasporto comune | B/E
 I06 | 21,22 | Aggiornamento schema e ripristino | database/store.py, security/archive.py | test_migration, test_restore_v2 | #12 | implementato | SQLite locale | systemd reale | E
+
+## Priorità della revisione #10 · issue #13
+
+ID | Sezione | Requisito | Sorgente | Test | PR | Implementazione | Collegamento | Verifica locale | Collaudo autentico residuo
+---|---|---|---|---|---|---|---|---|---
+M01 | 7 | Catalogo dinamico | providers/screens.py | test_observe | #12 | osservazione passiva | eventi Telethon | sintetica | tastiere reali
+M02 | 7 | Menu e sottomenu | providers/history.py | test_revision_browser | #17 | relazioni osservate | gestionale | SQLite | gerarchie reali
+M03 | 7 | Modifiche | providers/history.py | test_revision_browser | #17 | confronto coordinate | eventi e gestionale | sintetica | edit reali
+M04 | 7 | URL e callback | security/inline.py | test_multiple_and_secrets | #12 | tipo e impronta ove consentita | catalogo | sintetica | varianti reali
+M05 | 7 | Persistenza | database/v4.py | test_observe | #12 | SQLite | runtime | locale | riavvio H24
+M06 | 7 | Revisioni | providers/screens.py | test_revision_browser | #17 | mapping e revisioni | gestionale | SQLite | aggiornamenti reali
+M07 | 7 | Sconosciuti | providers/history.py | test_revision_browser | #17 | oscurati nel bot | gestionale | sintetica | controlli inattesi
+M08 | 15 | Esclusioni | security/inline.py, polygun/live.py | test_forbidden, test_unsafe_context | #12, #17 | blocco predefinito e guardia URL | lettore | sintetica | sola revisione passiva, nessuna prova di prelievo o esportazione
+M09 | 7 | Navigazione | management_bot/aiogram_bind.py | test_local_history_callback | #17 | locale, callback remoti non approvati | dispatcher | Aiogram offline | evidenze provider mancanti
+M10 | 10 | Capacità e menu | management_bot/commands.py | test_revision_browser | #17 | evidenze e comandi abilitati | gestionale | sintetica | chat privata reale
+M11 | 13 | Riattivazione | providers/registry.py | test_on_during_flood, test_reconnect | #17 | connessione e attesa | gestionale | sintetica | sessione reale
+M12 | 13 | Guasti transitori | providers/registry.py | test_retry_cycle | #17 | tentativi distanziati | monitor | sintetica | interruzioni H24
+M13 | 14 | Notifiche differite | notifications/delivery.py | test_notification_retry, test_uncertain_notification | #17 | rinvio dopo 429 | monitor | Aiogram simulato | consegna effettiva
+M14 | 7 | Ambiguità | providers/screens.py | test_scoped_association, test_ambiguous_menu | #17 | associazione univoca | lettore | sintetica | risposte reali
+M15 | 21,22 | Manuali e prove | docs/OPERATIONS.md, scripts/install.sh | test_activation | #17 | procedure aggiornate | installer | Debian 12 e Ubuntu 24.04 in container | systemd reale e H24

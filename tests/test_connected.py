@@ -199,6 +199,7 @@ def test_market_list():
 def test_direct_reply_rejected(router):
     client = MagicMock()
     conv = client.conversation.return_value.__aenter__.return_value
+    client.get_messages = AsyncMock(return_value=[])
     conv.send_message = AsyncMock(return_value=NS(id=1))
     conv.get_response = AsyncMock(return_value=NS(id=5, reply_to_msg_id=2))
     with pytest.raises(MenuMismatch):
@@ -235,6 +236,7 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
     client.get_entity = AsyncMock(return_value=NS(bot=True, id=7, username="synthetic"))
     client.on.side_effect = lambda _: handlers.append
     conv = client.conversation.return_value.__aenter__.return_value
+    client.get_messages = AsyncMock(return_value=[])
     conv.send_message = AsyncMock(return_value=NS(id=2))
     conv.get_response = AsyncMock(return_value=message(URL + "\nYES: 33¢\nNO: 67¢"))
     answer = AsyncMock()
@@ -273,3 +275,56 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
         router.db.execute("SELECT state FROM consultations").fetchone()[0] == "received"
     )
     conv.send_message.assert_awaited_once_with(URL, link_preview=False)
+
+
+def test_notification_retry(router, monkeypatch):
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import SendMessage
+    import time
+
+    limited = TelegramRetryAfter(
+        method=SendMessage(chat_id=1, text="test"), message="wait", retry_after=5
+    )
+    bot = NS(send_message=AsyncMock(side_effect=[limited, None]))
+
+    async def run():
+        delivery = Delivery(bot, 1, router.prefs)
+        await delivery("timeout")
+        await delivery("timeout")
+        await delivery("emergency_stop")
+        after_restart = Delivery(bot, 1, router.prefs)
+        await after_restart.flush()
+        assert bot.send_message.await_count == 1
+        router.prefs.set_enabled("timeout", False)
+        now = time.time() + 6
+        monkeypatch.setattr(time, "time", lambda: now)
+        await after_restart.flush()
+        await after_restart.flush()
+        assert bot.send_message.await_count == 2
+        assert bot.send_message.await_args.args == (1, "emergency_stop")
+        assert not Delivery(bot, 1, router.prefs).pending
+
+    asyncio.run(run())
+
+
+def test_uncertain_notification(router):
+    bot = NS(send_message=AsyncMock(side_effect=TimeoutError))
+    delivery = Delivery(bot, 1, router.prefs)
+    asyncio.run(delivery("restart"))
+    asyncio.run(delivery.flush())
+    bot.send_message.assert_awaited_once()
+    assert not delivery.pending
+
+
+@pytest.mark.parametrize(
+    "forbidden", ["Withdrawal", "Reveal Private Key", "Export Seed Phrase"]
+)
+def test_unsafe_context(router, forbidden):
+    client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[message(forbidden)])
+    conv = client.conversation.return_value.__aenter__.return_value
+    with pytest.raises(MenuMismatch):
+        asyncio.run(
+            Reader(client, NS(id=7), router.service).consult(1, "/markets " + URL)
+        )
+    conv.send_message.assert_not_called()

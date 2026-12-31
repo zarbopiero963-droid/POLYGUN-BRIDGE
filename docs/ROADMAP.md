@@ -44,3 +44,9 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 1. Revisionare #12 sullo SHA della #10 dopo le dipendenze #4 e #8. Conservare #1 separata e risolvere la divergenza SECURITY.md nella futura integrazione verso main.
 2. Verificare acquisizione passiva, revisioni, associazioni e controlli locali su un account autorizzato. Escludere prelievi, chiavi e frasi di recupero da ogni collaudo.
 3. Riesaminare esclusivamente le callback informative dimostrate, per singola versione. Non abilitare azioni sconosciute. Provare riconnessioni e riavvio su systemd reale prima del collaudo H24.
+
+## Revisione dopo #12
+
+1. Riesaminare #16 contro la base di #14. La CI originale di #14 termina con codice 5 per assenza di test. La #16 aggiunge verifiche di accesso indipendenti. La #4 contiene la correzione dell'installazione in CI.
+2. Esaminare in ordine #4, #8, #10, #12 e #17. Verificare anche la compatibilità con #16 e riconciliare separatamente #1. Dopo approvazione, consolidare le modifiche sul ramo di sviluppo prima del riesame finale di #14 verso main. Rieseguire CI e revisione su ogni nuovo SHA.
+3. Con il proprietario verificare i menu documentati, le modifiche Telegram e i tempi di attesa su account autorizzato. Mantenere bloccati i callback senza evidenza verificabile. Completare le prove di ripristino e continuità con systemd reale (#6).

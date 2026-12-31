@@ -39,9 +39,50 @@ def local_pages(provider, number):
     )
 
 
+def history_links(result):
+    # Local SQLite ids only. No provider data can become an outbound request.
+    links = list(
+        dict.fromkeys(re.findall(r"/(screen|changes) ([1-9][0-9]{0,18})\b", result))
+    )
+    if not links:
+        return None
+    buttons = [
+        InlineKeyboardButton(
+            text=("Schermata " if cmd == "screen" else "Modifiche ") + sid,
+            callback_data=f"history:{cmd}:{sid}",
+        )
+        for cmd, sid in links[:12]
+    ]
+    return InlineKeyboardMarkup(
+        inline_keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+    )
+
+
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
+
+    @dispatcher.callback_query(F.data.startswith("history:"))
+    async def on_history(query):
+        owner = router.service.owner_id
+        message = query.message
+        if (
+            not message
+            or not query.from_user
+            or query.from_user.id != owner
+            or message.chat.type != "private"
+            or message.chat.id != owner
+        ):
+            return
+        match = re.fullmatch(r"history:(screen|changes):([1-9][0-9]{0,18})", query.data)
+        if not match:
+            await query.answer("Riapri /menus")
+            return
+        result = router.handle(owner, f"/{match[1]} {match[2]}")
+        await query.answer()
+        await message.answer(
+            result[:4000], reply_markup=history_links(result), protect_content=True
+        )
 
     @dispatcher.callback_query(F.data.startswith("catalog:"))
     async def on_catalog(query):
@@ -134,6 +175,11 @@ def build_dispatcher(router, token, reader=None):
                 and result.startswith("/sources")
             ):
                 await router.notify("source_added")
+        if parts[:1] and parts[0] in ("/menus", "/screen", "/changes"):
+            await message.answer(
+                result[:4000], reply_markup=history_links(result), protect_content=True
+            )
+            return
         available = reader.actions() if reader else set()
         buttons = [
             KeyboardButton(text=k)

@@ -28,3 +28,9 @@ Il metodo Catalog.observe accetta una o più matrici di pulsanti. Telethon norma
 | observed, response_screen | Ultima osservazione e schermata di risposta correlata se disponibile |
 
 Il catalogo conserva le revisioni precedenti. Lo stato osservato indica l'ultima revisione dello stesso messaggio e non certifica che il controllo sia ancora attivo lato Telegram. Non si presume una gerarchia per messaggi privi di correlazione. Le etichette escluse, non stampabili, troppo lunghe o sospette sono omesse. Le etichette sconosciute non vengono ritrasmesse dal gestionale. L'associazione di una risposta a un controllo è registrata solo in presenza di una correlazione osservata.
+
+### Interpretazione delle revisioni
+
+Il riconoscimento usa gli insiemi di etichette richieste dal manifest. Corrispondenze multiple o ripetizioni dei controlli richiesti producono `ambiguous`. Una schermata senza corrispondenze rimane `unclassified`. Il confronto per coordinate considera tipo, testo conservato, impronta della destinazione e classificazione. Una data di modifica diversa può produrre una nuova revisione anche se la tastiera è invariata.
+
+Per associare una risposta occorrono un unico controllo informativo o di navigazione, la stessa versione, lo stesso provider e account e una risposta successiva correlata al messaggio o alla sua revisione immediatamente successiva. Il lettore verifica anche provenienza e campi estraibili. Un'associazione già presente non viene sovrascritta. La cronologia precedente non viene riclassificata retroattivamente.

@@ -266,3 +266,145 @@ def test_form_and_isolation(reg):
     assert "input" in reg.catalog_page(1)
     with pytest.raises(PermissionError):
         reg.catalog_page(2)
+
+
+def test_revision_browser(reg):
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    msg = screen([[control("Next"), control("Mystery")]])
+    reg.observe(msg)
+    msg.edit_date = "edit"
+    assert reg.observe(msg) is None
+    assert "Nessuna variazione" in router.handle(1, "/changes 2")
+    msg.buttons = [[control("Next", b"other")], [control("Wallet")]]
+    assert reg.observe(msg) == "keyboard_changed"
+    assert reg.observe(msg) is None
+    report = router.handle(1, "/changes 3")
+    for term in ("aggiunto", "rimosso", "destinazione", "/screen 2"):
+        assert term in report
+    assert "Mystery" not in router.handle(1, "/screen 1")
+    assert "/screen 3" in router.handle(1, "Schermate")
+    assert "test sintetico" in router.handle(1, "Capacità")
+    assert "rifiutata" in router.handle(1, "/screen 999")
+    with pytest.raises(PermissionError):
+        router.handle(7, "/screen 1")
+    reg.selected = "other"
+    assert "Wallet" not in router.handle(1, "/screen 3")
+
+
+def test_ambiguous_menu(reg):
+    msg = screen([[control(x) for x in ("Open", "Full", "Closed", "Full")]])
+    assert reg.observe(msg) == "menu_ambiguous"
+    assert reg.db.execute("SELECT menu FROM screens").fetchone()[0] == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    "reason", ["duplicate", "foreign", "wrong_parent", "ok", "denied"]
+)
+def test_scoped_association(reg, reason):
+    catalog = reg.slots["polygun"].adapter.catalog
+    b = control("Withdraw" if reason == "denied" else "Next")
+    msg = screen([[control("Full"), control("Open"), control("Closed"), b]])
+    if reason == "duplicate":
+        msg.buttons[0].append(b)
+    origin = catalog.observe(msg)
+    reply = screen([])
+    reply.id = 12
+    reply.reply_to_msg_id = 10 if reason == "wrong_parent" else 11
+    target = catalog.observe(reply)
+    if reason == "foreign":
+        catalog.scope = ("polygun", "2")
+    assert catalog.associate(origin, b, target) == (reason == "ok")
+    assert not catalog.associate(origin, b, target)
+    assert not catalog.associate(origin, b, origin)
+    b.click.assert_not_awaited()
+
+
+def test_retry_cycle(reg, monkeypatch):
+    slot = reg.slots["polygun"]
+    reg.notify = AsyncMock()
+    slot.connected = False
+    slot.adapter.connect = AsyncMock(
+        side_effect=[ConnectionError, TimeoutError, ConnectionError, None]
+    )
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    async def run():
+        await reg.connect("polygun")
+        assert slot.retry_at > time.time()
+        reg.retry_due()
+        assert slot.reconnect is None
+        slot.retry_at = time.time() - 1
+        reg.retry_due()
+        await slot.reconnect
+        assert slot.connected and not slot.retry_at
+        assert [x.args[0] for x in reg.notify.await_args_list] == [
+            "provider_offline",
+            "provider_recovered",
+        ]
+
+    asyncio.run(run())
+
+
+def test_on_during_flood(reg):
+    from polygun_bridge.polygun.wait import deadline_key
+
+    slot = reg.slots["polygun"]
+    slot.adapter.connect = AsyncMock()
+    reg.db.set_setting(deadline_key(7), str(time.time() + 60))
+
+    async def run():
+        await reg.manage(1, ["off", "polygun"])
+        assert "tentativo" in await reg.manage(1, ["on", "polygun"])
+        slot.adapter.connect.assert_not_awaited()
+        assert not reg.actions()
+
+    asyncio.run(run())
+
+
+def test_local_history_callback(reg, monkeypatch):
+    from aiogram.types import Update, Message, Chat, User, CallbackQuery
+    from datetime import UTC, datetime
+    from polygun_bridge.management_bot.aiogram_bind import (
+        build_dispatcher,
+        history_links,
+    )
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    msg = screen([[control("Next")]])
+    reg.observe(msg)
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    bot, dp = build_dispatcher(router, "8:offline", reg)
+    answer = AsyncMock()
+    monkeypatch.setattr(CallbackQuery, "answer", AsyncMock())
+    monkeypatch.setattr(Message, "answer", answer)
+    message = Message(
+        message_id=3,
+        date=datetime.now(UTC),
+        chat=Chat(id=1, type="private"),
+        text="page",
+    )
+    data = history_links(router.handle(1, "/menus")).inline_keyboard[0][0].callback_data
+
+    async def run():
+        for user, payload in [(2, data), (1, "history:withdraw:1"), (1, data)]:
+            q = CallbackQuery(
+                id="1",
+                from_user=User(id=user, is_bot=False, first_name="test"),
+                message=message,
+                chat_instance="local",
+                data=payload,
+            )
+            await dp.feed_update(bot, Update(update_id=1, callback_query=q))
+        await bot.session.close()
+
+    asyncio.run(run())
+    answer.assert_awaited_once()
+    assert (
+        "Next" in answer.await_args.args[0]
+        and answer.await_args.kwargs["protect_content"]
+    )
+    msg.buttons[0][0].click.assert_not_awaited()

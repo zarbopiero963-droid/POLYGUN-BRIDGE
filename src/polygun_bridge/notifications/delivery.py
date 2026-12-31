@@ -1,29 +1,70 @@
-from .prefs import EVENTS
+"""Coalesce explicitly rate-limited notifications, never replay uncertain sends."""
+
 import asyncio
+import json
 import logging
+import time
 from aiogram.exceptions import TelegramRetryAfter
+from .prefs import EVENTS
+
+log = logging.getLogger("polygun_bridge")
 
 
 class Delivery:
     def __init__(self, bot, owner, prefs):
         self.bot, self.owner, self.prefs = bot, owner, prefs
-        self.until = 0
+        self.lock = asyncio.Lock()
+        self.key = f"notification_retry/{owner}"
         self.enabled = {k for k in EVENTS if prefs.enabled(k)}
+        until, pending = json.loads(prefs.db.get_setting(self.key, "[0,[]]"))
+        self.until = float(until)
+        self.pending = dict.fromkeys(k for k in pending if k in EVENTS)
+
+    def persist(self):
+        self.prefs.db.set_setting(
+            self.key, json.dumps([self.until, list(self.pending)])
+        )
 
     async def __call__(self, key):
-        loop = asyncio.get_running_loop()
-        if loop.time() < self.until:
+        if key not in EVENTS:
             return
+        async with self.lock:
+            try:
+                if not (
+                    key in self.enabled
+                    if key == "database_error"
+                    else self.prefs.enabled(key)
+                ):
+                    return
+                if self.pending or time.time() < self.until:
+                    if key not in self.pending:
+                        self.pending[key] = None
+                        self.persist()
+                    return
+                await self.send(key)
+            except Exception:
+                log.warning("notification_failure")
+
+    async def send(self, key):
         try:
-            allowed = (
-                key in self.enabled
-                if key == "database_error"
-                else self.prefs.enabled(key)
-            )
-            if allowed:
-                async with asyncio.timeout(6):
-                    await self.bot.send_message(self.owner, key, protect_content=True)
+            async with asyncio.timeout(6):
+                await self.bot.send_message(self.owner, key, protect_content=True)
         except TelegramRetryAfter as exc:
-            self.until = loop.time() + exc.retry_after
-        except Exception:
-            logging.getLogger("polygun_bridge").warning("notification_failure")
+            self.until = time.time() + max(1, exc.retry_after)
+            self.pending[key] = None
+            self.persist()
+
+    async def flush(self):
+        async with self.lock:
+            if time.time() < self.until or not self.pending:
+                return
+            try:
+                key = next(iter(self.pending))
+                enabled = self.prefs.enabled(key)
+                # Remove before network I/O. Only an explicit rejection is safe to retry.
+                del self.pending[key]
+                self.persist()
+                if enabled:
+                    await self.send(key)
+            except Exception:
+                log.warning("notification_failure")

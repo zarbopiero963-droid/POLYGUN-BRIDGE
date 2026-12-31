@@ -6,9 +6,12 @@ from dataclasses import asdict
 from polygun_bridge.monitoring.host import snapshot
 from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
 from polygun_bridge.security.access import assert_owner
+from polygun_bridge.providers.history import browse
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {
+    "Schermate": "/menus",
+    "Capacità": "/capabilities",
     "Catalogo inline": "/inline",
     "Provider": "/providers",
     "Connessioni": "/connections",
@@ -33,6 +36,8 @@ MENU = {
 }
 INFO = {"/balance", "/portfolio", "/orders", "/markets"}
 COMMANDS = tuple(MENU.values()) + (
+    "/screen",
+    "/changes",
     "/start",
     "/help",
     "/logs",
@@ -65,8 +70,19 @@ class ManagementRouter:
                 return " ".join(
                     cmd
                     for cmd in COMMANDS
+                    + tuple(
+                        sorted(self.registry.actions() - set(COMMANDS))
+                        if self.registry
+                        else ()
+                    )
                     if cmd not in INFO
                     or (self.registry and cmd in self.registry.actions())
+                )
+            if cmd in ("/menus", "/screen", "/changes", "/capabilities"):
+                return (
+                    browse(self.registry, cmd, args)
+                    if self.registry
+                    else "Nessun provider"
                 )
             if cmd == "/inline":
                 if not self.registry:

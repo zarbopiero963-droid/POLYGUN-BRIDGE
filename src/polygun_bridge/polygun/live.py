@@ -43,6 +43,7 @@ class Reader:
 
     async def read(self, command):
         cmd, *args = command.split()
+        button = None
         url = None
         if cmd == "/markets" and args:
             (url,) = args
@@ -54,6 +55,23 @@ class Reader:
             if url:
                 if prohibited(url) or sensitive(url):
                     raise MenuMismatch
+                self.check()
+                from ..providers.screens import input_prompt
+
+                recent = await self.client.get_messages(self.peer, limit=1)
+                if recent:
+                    context = recent[0]
+                    if (
+                        context.out
+                        or context.sender_id != self.peer.id
+                        or context.chat_id != self.peer.id
+                        or context.fwd_from
+                        or context.via_bot_id
+                        or input_prompt(context)
+                        or prohibited(context.raw_text or "")
+                        or sensitive(context.raw_text or "")
+                    ):
+                        raise MenuMismatch
                 self.check()
                 sent = await conv.send_message(url, link_preview=False)
                 reply = await conv.get_response(sent)
@@ -93,17 +111,29 @@ class Reader:
                         for k in ("markets", "portfolio", "orders", "balance")
                     ):
                         raise MenuMismatch
+                    if (
+                        self.catalog
+                        and not self.service.db.execute(
+                            "SELECT 1 FROM screens WHERE id=? AND menu='dashboard' AND shape='keyboard'",
+                            (screen,),
+                        ).fetchone()
+                    ):
+                        raise MenuMismatch
                     button = buttons[labels.index(INFO_ACTIONS[cmd[1:]])]
                     reply = await self.callback_reply(conv, last, button, cmd[1:])
-                    if self.catalog:
-                        target = self.catalog.observe(reply, parent=last.id)
-                        self.catalog.associate(screen, button, target)
+
             if reply.sender_id != self.peer.id or not reply.raw_text or reply.out:
                 raise MenuMismatch
             if reply.chat_id != self.peer.id or reply.fwd_from or reply.via_bot_id:
                 raise MenuMismatch
             if prohibited(reply.raw_text):
                 raise MenuMismatch
+            if button is not None and self.catalog:
+                target = self.catalog.observe(reply)
+                if not extract(cmd[1:], reply) or not self.catalog.associate(
+                    screen, button, target
+                ):
+                    raise MenuMismatch
             if self.catalog and url:
                 self.catalog.observe(reply, parent=sent.id)
             return reply

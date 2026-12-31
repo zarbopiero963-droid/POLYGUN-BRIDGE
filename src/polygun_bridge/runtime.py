@@ -103,6 +103,7 @@ async def run(router):
                         await notify("update_available")
                         router.db.set_setting("notified_update", sha)
                 registry.retry_due()
+                await notify.flush()
                 online = client.is_connected()
                 if online != connected:
                     await notify(
@@ -119,6 +120,11 @@ async def run(router):
                 previous = alarms
                 await asyncio.sleep(5)
 
+        async def observe(message):
+            change = registry.observe(message)
+            if change:
+                await notify(change)
+
         @client.on(events.NewMessage())
         async def receive(event):
             try:
@@ -132,13 +138,13 @@ async def run(router):
         async def edited(event):
             if event.chat_id in peers:
                 try:
-                    registry.observe(event.message)
+                    await observe(event.message)
                 except sqlite3.Error:
                     await notify("database_error")
 
         async def process(event):
             if event.chat_id in peers:
-                registry.observe(event.message)
+                await observe(event.message)
                 return
             chat = str(event.chat_id)
             if (

@@ -894,3 +894,7 @@ Con il servizio attivo, il registro osserva i messaggi nuovi e modificati dei pr
 Il bridge blocca in modo permanente prelievi, esportazione e rivelazione di chiavi private o frasi di recupero. Nessun comando gestionale può abilitare queste operazioni. L'identificazione di una funzione o la presenza di un'etichetta nota non autorizza un clic. Le operazioni finanziarie rimangono personali.
 
 La release non contiene callback reali approvate. Aprire personalmente la schermata informativa desiderata prima della lettura. I dettagli sono in [architettura](docs/UNIVERSAL_ARCHITECTURE.md) e [mappatura](docs/UNIVERSAL_MAPPING.md).
+
+### Consultare le revisioni dal gestionale
+
+Dopo la selezione del provider, usare `/menus` e scegliere una schermata. I pulsanti locali mostrano i dettagli e il confronto con la revisione precedente. `/capabilities` distingue le fonti di verifica e mostra con la barra iniziale solo i comandi informativi disponibili. Vedere il [manuale operativo](docs/OPERATIONS.md) per pagine, notifiche e limiti.

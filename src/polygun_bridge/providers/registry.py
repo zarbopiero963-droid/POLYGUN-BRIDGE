@@ -21,6 +21,7 @@ class Slot:
     task: asyncio.Task | None = None
     reconnect: asyncio.Task | None = None
     retry_at: float = 0
+    failures: int = 0
 
 
 class Registry:
@@ -77,7 +78,7 @@ class Registry:
 
     async def connect(self, key):
         slot = self.slots[key]
-        if self.paused(key) or slot.connected:
+        if self.paused(key) or slot.connected or slot.retry_at > time.time():
             return
         for delay in (0, 1, 3):
             try:
@@ -87,7 +88,10 @@ class Registry:
                 async with asyncio.timeout(slot.timeout):
                     await slot.adapter.connect()
                 slot.connected = not self.paused(key)
-                slot.retry_at = 0
+                recovered = slot.failures > 0
+                slot.retry_at = slot.failures = 0
+                if recovered and slot.connected and self.notify:
+                    await self.notify("provider_recovered")
                 return
             except (ConnectionError, TimeoutError):
                 continue
@@ -98,11 +102,25 @@ class Registry:
             except Exception:
                 deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
                 slot.retry_at = deadline if deadline > time.time() else 0
+                slot.failures += 1
+                if self.notify:
+                    await self.notify(
+                        "flood_wait" if slot.retry_at else "provider_offline"
+                    )
                 return
+        slot.failures += 1
+        slot.retry_at = time.time() + min(900, 30 * 2 ** min(slot.failures - 1, 5))
+        if self.notify and slot.failures == 1:
+            await self.notify("provider_offline")
 
     def retry_due(self):
         for key, slot in self.slots.items():
-            if slot.retry_at and slot.retry_at <= time.time() and not self.paused(key):
+            if (
+                slot.retry_at
+                and slot.retry_at <= time.time()
+                and not self.paused(key)
+                and (not slot.reconnect or slot.reconnect.done())
+            ):
                 slot.retry_at = 0
                 self.schedule(key)
 
@@ -139,7 +157,7 @@ class Registry:
     async def manage(self, actor, args):
         result = self.control(actor, args)
         if args and args[0] == "on":
-            await self.schedule(args[1])
+            await asyncio.shield(self.slots[args[1]].reconnect)
             return self.control(actor, [])
         return result
 
@@ -152,12 +170,20 @@ class Registry:
                 self.db.set_setting(f"selected_provider/{actor}", key)
                 self.selected = key
             elif op in ("off", "on"):
+                if op == "on":
+                    try:
+                        asyncio.get_running_loop()
+                    except RuntimeError as exc:
+                        raise ValueError("use async manage") from exc
                 with self.db._conn:
                     self.db.execute(
                         "UPDATE provider_accounts SET paused=? WHERE provider=? AND account=?",
                         (int(op == "off"), *self.scope(key)),
                     )
-                if op == "off":
+                if op == "on":
+                    slot.retry_at = getattr(slot.adapter, "retry_at", lambda: 0)()
+                    self.schedule(key)
+                else:
                     slot.retry_at = 0
                     if slot.reconnect and not slot.reconnect.done():
                         slot.reconnect.cancel()
@@ -171,6 +197,11 @@ class Registry:
             "/providers select|off|on ID\n"
             + "\n".join(
                 f"{'*' if k == self.selected else '-'} {k} {('pausa' if self.paused(k) else 'connesso' if s.connected else 'offline')}"
+                + (
+                    f" · nuovo tentativo tra {max(0, int(s.retry_at - time.time()))} s"
+                    if s.retry_at
+                    else ""
+                )
                 for k, s in self.slots.items()
             )
             + ("\nConfigurazione incompleta" if self.unavailable else "")
@@ -248,6 +279,9 @@ class Registry:
             if deadline > time.time():
                 slot.connected = False
                 slot.retry_at = deadline
+                slot.failures += 1
+                if self.notify:
+                    await self.notify("flood_wait")
                 return "Provider temporaneamente sospeso per limite Telegram."
             state = "unknown"
             if result.state == "changed":
@@ -260,6 +294,7 @@ class Registry:
             return "Risposta non verificata. Controlla la chat originale."
         except (ConnectionError, TimeoutError) as error:
             slot.connected = False
+            slot.failures += 1
             self.schedule(key)
             if self.notify:
                 await self.notify(
@@ -290,7 +325,9 @@ class Registry:
             catalog = getattr(slot.adapter, "catalog", None)
             if catalog:
                 try:
-                    catalog.observe(message)
+                    sid = catalog.observe(message)
+                    if sid and catalog.event:
+                        return catalog.event
                 except (ValueError, TypeError, AttributeError):
                     with self.db._conn:
                         self.db.execute(
