@@ -105,6 +105,19 @@ CREATE TABLE IF NOT EXISTS service_state (
 """
 
 
+_V2_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS duplicate_content ON duplicates(source_telegram_id,content_hash)",
+    "CREATE INDEX IF NOT EXISTS pending_requests ON requests(state)",
+)
+
+
+def create_schema_reference(connection: sqlite3.Connection) -> None:
+    """Build the expected schema on a fresh in-memory connection, never the source."""
+    connection.executescript(_SCHEMA)
+    for statement in _V2_INDEXES:
+        connection.execute(statement)
+
+
 class Database:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
@@ -152,12 +165,8 @@ class Database:
 
         if row["v"] in (None, 1):
             with self._conn:
-                self.execute(
-                    "CREATE INDEX IF NOT EXISTS duplicate_content ON duplicates(source_telegram_id,content_hash)"
-                )
-                self.execute(
-                    "CREATE INDEX IF NOT EXISTS pending_requests ON requests(state)"
-                )
+                for statement in _V2_INDEXES:
+                    self.execute(statement)
                 self.execute(
                     "INSERT INTO schema_migrations(version) VALUES (?)",
                     (SCHEMA_VERSION,),

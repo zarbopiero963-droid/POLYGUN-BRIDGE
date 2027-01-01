@@ -26,10 +26,10 @@ def secret_file_mode(mode: int) -> bool:
     return (mode & 0o7177) == 0
 
 
-def require_private_file(info: os.stat_result) -> None:
+def require_private_file(info: os.stat_result, *, owner: int | None = None) -> None:
     if (
         not stat.S_ISREG(info.st_mode)
-        or info.st_uid != os.geteuid()
+        or info.st_uid != (os.geteuid() if owner is None else owner)
         or info.st_nlink != 1
         or not secret_file_mode(info.st_mode)
     ):
