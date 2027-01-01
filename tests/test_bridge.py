@@ -200,7 +200,7 @@ def test_consult(router, failure):
 
 
 def test_scripts():
-    for name in ("install", "update", "backup"):
+    for name in ("install", "update", "backup", "stage", "tls"):
         subprocess.run(["sh", "-n", f"scripts/{name}.sh"], check=True)
 
 
@@ -333,7 +333,12 @@ def test_runtime(router, monkeypatch):
         client.disconnected = asyncio.Future()
         handlers = []
         client.on.side_effect = lambda _: handlers.append
-        bot = NS(id=8, send_message=AsyncMock(), session=NS(close=AsyncMock()))
+        bot = NS(
+            id=8,
+            get_me=AsyncMock(),
+            send_message=AsyncMock(),
+            session=NS(close=AsyncMock()),
+        )
 
         async def poll(*args, **kw):
             for chat in (-42, -42, -43, 777000):

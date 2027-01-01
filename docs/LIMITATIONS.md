@@ -20,3 +20,7 @@ Secondo lo scenario del supporto in #3 il minimo è 1,10 USD, la commissione sta
     .venv/bin/python -m pytest
 
 Su da399ca sono stati installati pacchetti da wheel locali nei container python:3.12-slim-bookworm e ubuntu:24.04 con python3.12-venv. systemctl daemon-reload era simulato. Verificati pip check, backup manuale, proprietari, modi 0600 e uscita network_disabled come polygun. Nessun boot reale. L'archivio Fernet richiede memoria proporzionale al DB. Lo schema 2 aggiunge indici. Il ripristino ammette la versione corrente. La chiave sullo stesso host non protegge da compromissione root.
+
+## Limiti dell'integrazione operativa
+
+Lettura del messaggio visibile facoltativa, senza aggiornamento della schermata. Le notifiche sono soggette alla disponibilità del bot e al limite di invio. Interruzioni inferiori all'intervallo di monitoraggio di cinque secondi possono sfuggire. Il controllo di stabilità precede il polling. Dopo l'apertura del servizio non è sicuro sovrascrivere automaticamente un database che ha già ricevuto nuovi eventi. Vedere [prove e limiti](INTEGRATION_REPORT.md).

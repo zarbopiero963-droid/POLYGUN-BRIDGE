@@ -34,3 +34,8 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 2. Verificare su VM la migrazione 2→3, il ripristino, le rotazioni di configurazione e gli arresti durante consultazioni simultanee. Estendere audit e collaudo H24 con #6.
 3. Proseguire con #5 solo dopo la fase offline. Verificare le mappature PolyGun insieme al proprietario prima di interpretare le schermate.
 4. Rivalutare PolyCopy solo quando saranno disponibili riscontri e documentazione adeguati. Nessuna attivazione automatica.
+
+## Ricostruzione della #10
+1. Riesaminare il collegamento operativo, la lettura passiva e il rollback limitato alla manutenzione.
+2. Dopo approvazione, trattare separatamente il catalogo inline e la cronologia dei menu.
+3. Completare il formato dei segnali nella #20. Confermare i formati del provider e collaudare systemd e H24 con il proprietario.

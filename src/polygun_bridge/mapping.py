@@ -5,20 +5,20 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import TypeAdapter
 
-from .models import AccountRecord, Market
+from .models import AccountRecord, Market, MarketList, Statement
 from .parsers.messages import unique
 
 # Shared read-only contract. A provider cannot introduce arbitrary bot commands.
 READ_KINDS = MappingProxyType(
     {
-        "/markets": ("market", "event"),
+        "/markets": ("market", "event", "market_list"),
         "/balance": ("balance",),
-        "/portfolio": ("position", "history"),
-        "/orders": ("order",),
+        "/portfolio": ("position", "history", "portfolio_summary"),
+        "/orders": ("order", "orders_summary"),
     }
 )
 
-schema = TypeAdapter(Market | AccountRecord)
+schema = TypeAdapter(Market | AccountRecord | Statement | MarketList)
 
 
 def normalize(raw: str):

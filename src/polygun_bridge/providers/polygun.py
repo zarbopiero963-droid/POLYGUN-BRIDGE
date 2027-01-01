@@ -1,14 +1,18 @@
 """Only the PolyGun adapter knows this provider's Telegram identity and UI."""
 
+from telethon.errors import FloodWaitError
+
 from ..polygun.fees import MIN_ORDER_USD
 from ..polygun.live import Reader
 from ..polygun.navigation import OBSERVED, VERIFIED
 from ..polygun.navigation import UnverifiedButton as UnknownCallback
+from ..polygun.response import extract
+from ..polygun.wait import check_wait, defer
 from .base import Capability, Evidence, Manifest, Result, State, UnverifiedButton
 
 
 class Provider:
-    config_keys = ("POLYGUN_BOT_USERNAME", "POLYGUN_BOT_ID")
+    config_keys = ("POLYGUN_BOT_USERNAME", "POLYGUN_BOT_ID", "POLYGUN_VISIBLE_READS")
 
     def __init__(self, client, service, env):
         self.client, self.service = client, service
@@ -24,20 +28,25 @@ class Provider:
         ):
             raise PermissionError
         peer = int(ident)
+        self.visible = env.get("POLYGUN_VISIBLE_READS") == "1"
         capabilities = {}
         for action in ("markets", "balance", "portfolio", "orders"):
             bound = any(key[:2] == (peer, action) for key in VERIFIED)
             capabilities[action] = Capability(
-                state=State.PARTIAL if bound or action == "markets" else State.UNKNOWN,
+                state=State.PARTIAL
+                if self.visible or bound or action == "markets"
+                else State.UNKNOWN,
                 evidence=(Evidence.DOC, Evidence.TEST),
-                requires_argument=action == "markets" and not bound,
+                requires_argument=action == "markets"
+                and not bound
+                and not self.visible,
             )
         self.manifest = Manifest(
             id="polygun",
             name="PolyGun",
             minimum=str(MIN_ORDER_USD),
-            adapter="1",
-            mapping="1",
+            adapter="2",
+            mapping="2-visible" if self.visible else "2",
             telegram_id=peer,
             docs="https://polygun.gitbook.io/polygun-docs/llms.txt",
             capabilities=capabilities,
@@ -48,7 +57,12 @@ class Provider:
         )
 
     async def connect(self):
-        peer = await self.client.get_entity("@" + self.username)
+        check_wait(self.service.db, self.manifest.telegram_id)
+        try:
+            peer = await self.client.get_entity("@" + self.username)
+        except FloodWaitError as exc:
+            defer(self.service.db, self.manifest.telegram_id, exc)
+            raise
         if (
             not peer.bot
             or type(peer.id) is not int
@@ -65,10 +79,18 @@ class Provider:
 
     async def read(self, action, argument):
         try:
-            await self.reader.consult(
+            visible = self.visible and argument is None
+            reply = await self.reader.consult(
                 self.service.owner_id,
                 "/" + action + (" " + argument if argument else ""),
+                visible=visible,
             )
         except UnknownCallback:
             raise UnverifiedButton from None
-        return Result(state="correlated")
+        try:
+            payload = extract(action, reply, argument)
+        except ValueError:
+            return Result(state="unknown")
+        if payload:
+            return Result(state="received", payload=payload)
+        return Result(state="unknown" if visible else "correlated")

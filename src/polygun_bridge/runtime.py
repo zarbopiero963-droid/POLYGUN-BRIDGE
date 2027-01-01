@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import os
+import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -12,6 +14,7 @@ from .database.store import Database
 from .management_bot.aiogram_bind import build_dispatcher
 from .management_bot.commands import ManagementRouter
 from .monitoring.host import snapshot
+from .notifications.delivery import Delivery
 from .providers import configured
 from .queue.intake import Intake
 from .security.access import assert_owner
@@ -59,11 +62,70 @@ def client_from_env():
     )
 
 
+PREFIX = Path("/opt/polygun-bridge")
+
+
+async def readiness(db, connected):
+    gate = PREFIX / "maintenance"
+    if not gate.exists():
+        return
+    invocation = os.getenv("INVOCATION_ID", "")
+    if not re.fullmatch("[0-9a-f]{32}", invocation):
+        raise RuntimeError("maintenance")
+    ready = db.path.parent / ("ready-" + invocation)
+    ready.touch(mode=0o600, exist_ok=False)
+    try:
+        async with asyncio.timeout(100):
+            while gate.exists():
+                if not connected():
+                    raise ConnectionError
+                await asyncio.sleep(0.2)
+    finally:
+        ready.unlink(missing_ok=True)
+
+
+async def monitor(router, notify):
+    previous = []
+    connected = True
+    counter = 0
+    while True:
+        online = router.connected()
+        if online != connected:
+            await notify("telegram_reconnect" if online else "telegram_disconnect")
+            connected = online
+        if counter % 12 == 0:
+            try:
+                sha = (PREFIX / "candidate.sha").read_text().strip()
+            except OSError:
+                sha = ""
+            if (
+                re.fullmatch("[0-9a-f]{40}", sha)
+                and router.db.get_setting("notified_update") != sha
+                and await notify("update_available")
+            ):
+                router.db.set_setting("notified_update", sha)
+            alarms = snapshot().alarms(**router.thresholds())
+            if alarms and alarms != previous:
+                await notify("vps_resources")
+            previous = alarms
+        counter += 1
+        await asyncio.sleep(5)
+
+
 async def run(router):
     owner = router.service.owner_id
     client = client_from_env()
-    registry = None
+    registry = bot = notify = None
     try:
+        registry = configured(client, router.service, os.environ)
+        router.registry = registry
+        if os.getenv("MANAGEMENT_BOT_TOKEN"):
+            bot, dp = build_dispatcher(
+                router, os.environ["MANAGEMENT_BOT_TOKEN"], registry
+            )
+            if bot.id in registry.peer_ids | {owner, 777000}:
+                raise PermissionError
+            notify = router.notify = Delivery(bot, owner, router.prefs)
         async with asyncio.timeout(45):
             await client.connect()
             if not await client.is_user_authorized():
@@ -72,39 +134,28 @@ async def run(router):
             assert_owner(me.id, owner)
             if getattr(me, "bot", False):
                 raise PermissionError
-        registry = configured(client, router.service, os.environ)
-        router.registry = registry
         await registry.start()
+        if not bot:
+            raise PermissionError
+        async with asyncio.timeout(15):
+            await bot.get_me()
+        if not router.db.integrity_ok():
+            raise sqlite3.DatabaseError
         peers = registry.peer_ids
-        bot, dp = build_dispatcher(
-            router,
-            os.environ["MANAGEMENT_BOT_TOKEN"],
-            registry,
-        )
         router.connected = client.is_connected
         intake = Intake(router.db, router.sources)
-
-        async def notify(key):
-            if router.prefs.enabled(key):
-                try:
-                    async with asyncio.timeout(5):
-                        await bot.send_message(owner, key)
-                except Exception:  # noqa: BLE001 - prevent disclosure of transport and login data
-                    configure_logging().warning("notification_failure")
-
-        router.notify = notify
-
-        async def monitor():
-            previous = []
-            while True:
-                alarms = snapshot().alarms(**router.thresholds())
-                if alarms and alarms != previous:
-                    await notify("vps_resources")
-                previous = alarms
-                await asyncio.sleep(60)
+        await readiness(router.db, client.is_connected)
 
         @client.on(events.NewMessage())
         async def receive(event):
+            try:
+                await process(event)
+            except sqlite3.Error:
+                router.db._conn.rollback()
+                await notify("database_error")
+                configure_logging().error("intake_failure")
+
+        async def process(event):
             if (
                 type(event.chat_id) is not int
                 or type(event.id) is not int
@@ -137,38 +188,48 @@ async def run(router):
                 }.get(result["state"], "message_rejected")
             )
 
+        if router.db.get_setting("booted"):
+            await notify("restart")
+        else:
+            router.db.set_setting("booted", "1")
+        await notify("service_start")
+        watchdog = asyncio.create_task(monitor(router, notify))
+        poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
         try:
-            if bot.id in peers | {owner}:
-                raise PermissionError
-            await notify("service_start")
-            watchdog = asyncio.create_task(monitor())
-            poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
-            try:
-                await asyncio.wait(
-                    [poll, watchdog, client.disconnected],
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                if watchdog.done():
-                    await watchdog
-                if not poll.done():
-                    await notify("telegram_disconnect")
-                    raise ConnectionError
-                await poll
-                return router.restart
-            finally:
-                registry.cancel()
-                watchdog.cancel()
-                poll.cancel()
-                await asyncio.gather(poll, watchdog, return_exceptions=True)
-                await notify("service_stop")
+            await asyncio.wait(
+                [poll, watchdog, client.disconnected],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if watchdog.done():
+                await watchdog
+            if not poll.done():
+                await notify("telegram_disconnect")
+                raise ConnectionError
+            await poll
+            return router.restart
         finally:
-            await bot.session.close()
+            registry.cancel()
+            watchdog.cancel()
+            poll.cancel()
+            await asyncio.gather(poll, watchdog, return_exceptions=True)
+            await notify("service_stop")
+    except (PermissionError, sqlite3.Error) as exc:
+        if notify:
+            await notify(
+                "auth_error" if isinstance(exc, PermissionError) else "database_error"
+            )
+        raise
     finally:
+        router.registry = router.notify = None
         try:
             if registry:
                 await registry.shutdown()
         finally:
-            await client.disconnect()
+            try:
+                await client.disconnect()
+            finally:
+                if bot:
+                    await bot.session.close()
 
 
 def main():
@@ -198,6 +259,7 @@ def main():
         try:
             router = boot(db, owner)
             if not network_allowed():
+                asyncio.run(readiness(db, lambda: db.integrity_ok()))
                 service = router.service
                 if not service.status()["emergency_stop"]:
                     service.start(owner)

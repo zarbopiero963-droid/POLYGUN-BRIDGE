@@ -15,6 +15,7 @@ fi
 [ "$#" = 1 ] && [ "$(id -u)" = 0 ] || exit 2
 cd "$(dirname "$0")/.."
 [ "$(git rev-parse HEAD)" = "$1" ] && [ -z "$(git status --porcelain)" ] || exit 3
+. ./scripts/tls.sh
 prefix=/opt/polygun-bridge
 [ -L "$prefix/current" ] || exit 4
 exec 9>"$prefix/update.lock"
@@ -33,46 +34,8 @@ chmod 755 "$release"
  "$release/bin/python" -m pip check
 )
 runuser -u polygun -- "$release/bin/python" -I -c 'import polygun_bridge.runtime'
-"$prefix/current/bin/python" -I - "$release" <<'PY'
-import os, pwd, subprocess, sys, time
-from pathlib import Path
-from polygun_bridge.core.updates import switch
-from polygun_bridge.security.archive import backup, restore
-
-release = Path(sys.argv[1])
-link = release.parent / "current"
-old = link.resolve(strict=True)
-db = Path("/var/lib/polygun-bridge/bridge.sqlite")
-archive = Path(str(release) + ".sealed")
-key = "/etc/polygun-bridge/archive.key"
-user = pwd.getpwnam("polygun")
-
-def control(*args):
-    subprocess.run(["systemctl", *args, "polygun-bridge.service"], check=True)
-
-def start():
-    control("start")
-    time.sleep(3)
-    control("is-active", "--quiet")
-
-# Do not activate a stopped installation accidentally.
-control("is-active", "--quiet")
-control("stop")
-try:
-    backup(db, archive, key)
-except Exception:
-    start()
-    raise
-try:
-    switch(link, release)
-    subprocess.run(["runuser", "-u", "polygun", "--", str(release / "bin/polygun-bridge"),
-                    "init-db", str(db)], check=True)
-    start()
-except BaseException:
-    control("stop")
-    switch(link, old)
-    restore(archive, db, key, replace=True)
-    os.chown(db, user.pw_uid, user.pw_gid, follow_symlinks=False)
-    start()
-    raise
-PY
+"$prefix/current/bin/python" -I "$build/scripts/activate.py" "$release"
+install -m 644 "$build/scripts/backup.sh" "$prefix/"
+if [ -f "$prefix/candidate.sha" ] && [ "$(cat "$prefix/candidate.sha")" = "$1" ]; then
+    rm "$prefix/candidate.sha"
+fi

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ..core.consultation import guard
-from ..mapping import READ_KINDS, save
+from ..mapping import READ_KINDS, normalize, save
 from ..parsers.messages import valid_market
 from ..security.access import assert_owner
 from .base import Adapter, Result, State
@@ -350,7 +350,13 @@ class Registry:
                     expected=cmd,
                 )
                 state = "received"
-                return "Dati validati e registrati."
+                values = normalize(result.payload).model_dump(
+                    mode="json", exclude_none=True, exclude_unset=True
+                )
+                lines = [f"{key} · {cmd}"] + [
+                    f"{name}: {value}" for name, value in values.items()
+                ]
+                return "\n".join(lines)
             state = "unknown"
             return "Risposta non verificata. Controlla la chat originale."
         except (ConnectionError, TimeoutError):

@@ -14,4 +14,8 @@ Eseguire `python -m pytest tests/test_issue20_compatibility.py` sul pacchetto in
 | Configurazione per fonte | Registro, attivazione e formato auto/json/text. Il formato text può ancora riconoscere JSON. | Lingue, alias, valori predefiniti, limiti, durata e precedenza esplicita per fonte. |
 | Coda e storico | Scarto per stesso ID o contenuto nella fonte, finestra fissa di un'ora, motivazioni persistenti. | Gestire revisioni dei segnali, conflitti, validità e deduplicazione configurabili. |
 
-Mancano il modello normalizzato, il dizionario sportivo e non sportivo, la verifica univoca mediante catalogo reale e il riepilogo al proprietario. Non dedurre l'opposto da NO. Occorre verificare regole, rimborsi, annullamenti, stato evento e disponibilità del mercato. Nella PR dedicata serviranno casi multilingue, più fonti indipendenti, ambiguità, scadenze, limiti e risposte sintetiche prima dei collaudi autentici. Nessuna modifica alle altre PR.
+Il modello normalizzato distingue già evento, mercato, periodo, linea, selezione, partecipante ed esito. Mancano il dizionario sportivo e non sportivo, la verifica univoca mediante catalogo reale e il riepilogo al proprietario. Non dedurre l'opposto da NO. Occorre verificare regole, rimborsi, annullamenti, stato evento e disponibilità del mercato. Nella PR dedicata serviranno casi multilingue, più fonti indipendenti, ambiguità, scadenze, limiti e risposte sintetiche prima dei collaudi autentici. Nessuna modifica alle altre PR.
+
+## Estrazione delle risposte informative
+
+La prova test_price_not_selection separa i prezzi YES e NO della risposta dal lato scelto nel segnale. Il riferimento Telegram identifica il messaggio. Non prova che il mercato corrisponda alla selezione. Il lettore non compila la linea da una cifra presente nel testo libero e non attribuisce al messaggio un ID di mercato. Una risposta con link discordanti viene sospesa. Per il dizionario e il confronto semantico rimane aperta la #20.

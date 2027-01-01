@@ -1,6 +1,7 @@
 import re
 import sqlite3
 from dataclasses import asdict
+from pathlib import Path
 
 from polygun_bridge.mapping import READ_KINDS
 from polygun_bridge.monitoring.host import snapshot
@@ -48,6 +49,7 @@ class ManagementRouter:
         self.db = service.db
         self.sources = SourceRegistry(self.db)
         self.prefs = NotificationPrefs(self.db)
+        self.notify = None
         self.restart = False
         self.registry = None
         self.connected = lambda: False
@@ -85,10 +87,20 @@ class ManagementRouter:
                 if not self.registry:
                     return "Nessun provider"
                 return self.registry.control(actor, args if cmd == "/providers" else [])
-            if cmd in ("/backup", "/updates"):
-                return (
-                    "Manutenzione locale riservata al titolare. Vedi docs/OPERATIONS.md"
-                )
+            if cmd == "/backup":
+                try:
+                    stamp = (
+                        Path("/opt/polygun-bridge/backup.status").read_text().strip()
+                    )
+                except OSError:
+                    stamp = ""
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", stamp):
+                    return "Nessun rapporto di backup disponibile."
+                return f"Ultimo backup cifrato UTC {stamp}. Ripristino locale a servizio fermo."
+            if cmd == "/updates":
+                prefix = Path("/opt/polygun-bridge")
+                current = (prefix / "current").resolve()
+                return f"Release {current.name} · {s.status()['version']} · archivi di rollback {len(list(prefix.glob('release.*.sealed')))}. Aggiornamento locale con SHA revisionato."
             if cmd == "/version":
                 return s.status()["version"]
             if cmd == "/system":

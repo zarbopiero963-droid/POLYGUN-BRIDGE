@@ -19,3 +19,9 @@ Il minimo riportato in #3 e README §9 riguarda PolyGun. Per gli acquisti sopra 
 `Market` separa l’evento (`event_id`), il mercato (`market_id` e `market_type`), il periodo (`period`) e la linea (`line`, Decimal con segno). La selezione contiene `label`, `participant` e `outcome` distinti. Si può rappresentare Over 2.5 YES con label Over, linea "2.5" ed esito YES. Un esito NO non modifica la selezione. Sport, periodo e partecipante possono mancare. Non si presume che un mercato sia sportivo o binario.
 
 Questi campi appartengono al contratto dati. Il parser attuale non ricava una selezione dal testo libero. Restano aperti il dizionario dei mercati, le regole di precedenza per fonte e la risoluzione univoca mediante catalogo reale. Vedere [limiti del parser](ISSUE_20_COMPATIBILITY.md).
+
+## Letture informative PolyGun
+
+Le mappature 2 e 2-visible conservano in original.quoted_values soltanto token numerici con unità riconosciute. La normalizzazione usa stringhe decimali, converte i centesimi di dollaro in dollari e conserva la precisione. La data proviene dal messaggio o dalla modifica. L'ID originale identifica il messaggio nella chat del provider. Gli aggregati portfolio_summary e orders_summary non identificano posizioni o ordini singoli. La lista market_list contiene soltanto link ammessi.
+
+I test usano righe con etichetta, due punti e valore. L'unità deve essere esplicita, in dollari o USD, oppure in centesimi con ¢ per YES e NO. Valori duplicati o ambigui non producono istantanee. La sintassi resta da verificare su risposte autentiche.

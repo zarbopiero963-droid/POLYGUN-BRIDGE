@@ -143,7 +143,12 @@ def test_interrupted_request(router, client, case):
 
 
 def test_disconnect_releases_polling(router, client, monkeypatch):
-    bot = NS(id=8, send_message=AsyncMock(), session=NS(close=AsyncMock()))
+    bot = NS(
+        id=8,
+        get_me=AsyncMock(),
+        send_message=AsyncMock(),
+        session=NS(close=AsyncMock()),
+    )
     monkeypatch.setenv("MANAGEMENT_BOT_TOKEN", "offline")
 
     async def poll(*args, **kwargs):
@@ -160,7 +165,7 @@ def test_disconnect_releases_polling(router, client, monkeypatch):
 
     with pytest.raises(ConnectionError):
         asyncio.run(run())
-    bot.send_message.assert_any_await(1, "telegram_disconnect")
+    bot.send_message.assert_any_await(1, "telegram_disconnect", protect_content=True)
     bot.session.close.assert_awaited_once()
     client.disconnect.assert_awaited_once()
 
