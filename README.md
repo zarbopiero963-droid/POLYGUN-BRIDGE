@@ -886,3 +886,9 @@ Le 30 sezioni precedenti restano il riferimento funzionale. POLYGUN-BRIDGE suppo
 - [Matrice dei requisiti](docs/REQUIREMENTS_MATRIX.md) e [roadmap](docs/ROADMAP.md)
 
 Il nuovo schema SQLite è la versione 4. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.
+
+## Catalogo inline del provider
+
+Nella chat privata del gestionale, il proprietario usa `/inline` o `/inline 2` per sfogliare le schermate osservate del provider selezionato. Il catalogo registra anche i controlli sconosciuti, oscurandone il testo. I tasti di pagina agiscono solo sul catalogo locale. Nessun callback autentico è abilitato.
+
+Prima del passaggio a SQLite v5 conservare una copia cifrata del database e la release precedente. Vedere [procedura operativa](docs/OPERATIONS.md) e [campi del catalogo](docs/UNIVERSAL_MAPPING.md).

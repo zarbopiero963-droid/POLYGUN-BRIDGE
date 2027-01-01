@@ -727,3 +727,14 @@ L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | sost. #1
 L07 | 7 | Separare prezzi e selezione | models.py, polygun/response.py | test_price_not_selection | sost. #10 | parziale | sintetica | dizionario e risoluzione nella #20 | C
 L08 | 7,10 | Validità temporale letture passive | polygun/freshness.py, providers/polygun.py | test_age_boundary, test_visible_invalid_times, test_recent_balance_dispatcher | #23 | collegato | sintetica | età del messaggio, aggiornamento alla fonte non garantito | C
 L09 | 7,10 | Correlazione distinta da attribuzione economica | polygun/response.py, models.py, mapping.py, providers/registry.py | test_only_telegram_correlation, test_quote_has_no_target_and_cannot_be_saved | #23 | blocco attivo | sintetica | risoluzione semantica da completare nella #20 | C
+
+## Catalogo inline · issue #11
+
+ID | README | Requisito | File | Test | PR | Implementazione | Verifica | Limite | Residuo
+---|---|---|---|---|---|---|---|---|---
+I01 | 4,7 | Osservazione tastiere e revisioni | providers/screens.py, runtime.py | test_dashboard_and_changes, test_catalog_scopes | sost. #12 | collegata | sintetica | solo schermate ricevute | B/C
+I02 | 7,15 | Blocco permanente e default chiuso | security/inline.py | test_forbidden, test_unapproved | sost. #12 | implementato | sintetica | riconoscimento linguistico parziale | revisione
+I03 | 7,14 | Storico, coordinate, associazioni | database/v5.py, providers/screens.py | test_multiple_and_secrets, test_edited_dashboard | sost. #12 | implementato | sintetica | correlazione necessaria | C
+I04 | 7,10 | Paginazione privata e viste dinamiche | management_bot/aiogram_bind.py | test_local_pagination, test_extra_read_view | sost. #12 | collegata | dispatcher locale | navigazione provider bloccata senza vincoli | B
+I05 | 13 | Riattivazione e attesa per peer | providers/registry.py | test_reconnect, test_flood_reopen | sost. #12 | collegata | sintetica | trasporto comune | B/E
+I06 | 21,22 | Aggiornamento schema e ripristino | database/store.py, security/archive.py | test_upgrade_v4, test_catalog_restore | sost. #12 | implementato | SQLite locale | systemd reale | E

@@ -27,3 +27,22 @@ Le mappature 3 e 3-visible conservano in original.quoted_values soltanto token n
 I test usano righe con etichetta, due punti e valore. L'unità deve essere esplicita, in dollari o USD, oppure in centesimi con ¢ per YES e NO. Valori duplicati o ambigui non producono istantanee. La sintassi resta da verificare su risposte autentiche.
 
 I token economici di una risposta a un URL possono essere analizzati come unassigned_quote. Questo modello transitorio non accetta URL, ID di evento o mercato, periodo, linea né selezione valorizzati. Non è ammesso da save, neppure senza azione attesa. Il registro riceve soltanto correlated. Il modello Market resta disponibile per dati identificati da una futura mappatura verificata. Le istantanee delle versioni precedenti non vengono cancellate né rivalidate. Non considerarle prova di una selezione verificata.
+
+## Tastiere e revisioni
+
+Il metodo Catalog.observe accetta una o più matrici di pulsanti. Telethon normalmente espone una singola tastiera per messaggio. Gli indici di tastiera, riga e colonna partono da zero. Ogni osservazione riporta il menu individuato dalla firma dichiarata nell'adattatore oppure unclassified. La forma distingue tastiera, richiesta di input e testo. Per ragioni di riservatezza il testo delle risposte non entra nel catalogo. I controlli delle righe, compresi quelli non riconosciuti, sono censiti senza interagire con il provider.
+
+| Campo | Significato |
+|---|---|
+| provider, account, mapping, message_id | Origine, revisione dell'adattatore e identità del messaggio |
+| menu, parent_message, revision, layout | Menu, eventuale messaggio correlato, progressivo e impronta della struttura |
+| keyboard, row_no, col_no, uid | Posizione e identità del controllo osservato |
+| label, kind, fingerprint | Etichetta originale breve e sicura, tipo e impronta del contenuto ove ammesso |
+| classification | information, navigation, configuration, owner_only, permanent oppure unknown |
+| observed, response_screen | Ultima osservazione e schermata di risposta correlata se disponibile |
+
+Il catalogo conserva le revisioni precedenti. Lo stato osservato indica l'ultima revisione dello stesso messaggio e non certifica che il controllo sia ancora attivo lato Telegram. Non si presume una gerarchia per messaggi privi di correlazione. Le etichette escluse, non stampabili, troppo lunghe o sospette sono omesse. Le etichette sconosciute non vengono ritrasmesse dal gestionale. L'associazione di una risposta a un controllo è registrata solo in presenza di una correlazione osservata.
+
+La revisione cambia quando varia la struttura dello stesso messaggio. Una modifica solo temporale aggiorna l'ultima osservazione. Modifiche precedenti all'ultima già registrata vengono scartate. Per ogni coordinata, change_kind distingue added, modified, unchanged e removed. Un movimento può risultare come rimozione e aggiunta. Le posizioni duplicate per testo restano indipendenti.
+
+La mappatura PolyGun 4 (4-visible con lettura visibile) riconosce le 16 voci riportate dal proprietario, emoji decorative ai bordi e alcune varianti italiane. Firme incomplete o concorrenti restano unclassified. Si conserva solo testo breve del vocabolario ammesso. Per gli sconosciuti si conserva un identificativo derivato anche dal testo. URL e callback vengono rappresentati da impronte SHA-256, omesse per i controlli vietati. Le impronte non garantiscono anonimato per valori prevedibili. La forma input identifica segnali strutturati come ForceReply, placeholder o query inline. Un invito solo testuale resta testo.

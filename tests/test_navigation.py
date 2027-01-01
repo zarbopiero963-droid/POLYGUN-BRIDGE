@@ -162,7 +162,7 @@ def test_reject_unsafe_buttons(router, monkeypatch, case):
         "wrong_reference",
     ],
 )
-def test_exact_edit_before_click_returns(router, case, monkeypatch):
+def test_exact_edit_before_click_returns(router, case, monkeypatch, reviewed_read):
     client = MagicMock()
     button = inline("Wallet")
     client.get_messages = AsyncMock(

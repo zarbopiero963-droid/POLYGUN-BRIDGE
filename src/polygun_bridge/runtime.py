@@ -89,6 +89,7 @@ async def monitor(router, notify):
     connected = True
     counter = 0
     while True:
+        router.registry.retry_due()
         online = router.connected()
         if online != connected:
             await notify("telegram_reconnect" if online else "telegram_disconnect")
@@ -155,12 +156,23 @@ async def run(router):
                 await notify("database_error")
                 configure_logging().error("intake_failure")
 
+        @client.on(events.MessageEdited(incoming=True))
+        async def edited(event):
+            if event.chat_id in peers:
+                try:
+                    registry.observe(event.message)
+                except sqlite3.Error:
+                    await notify("database_error")
+
         async def process(event):
             if (
                 type(event.chat_id) is not int
                 or type(event.id) is not int
                 or event.id <= 0
             ):
+                return
+            if event.chat_id in peers:
+                registry.observe(event.message)
                 return
             chat = str(event.chat_id)
             if (

@@ -1,0 +1,478 @@
+import asyncio
+import time
+from hashlib import sha256
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from telethon import Button
+from telethon.tl.custom.messagebutton import MessageButton
+
+from polygun_bridge.database.store import Database
+from polygun_bridge.polygun.catalog import RULES
+from polygun_bridge.providers import configured
+from polygun_bridge.providers.base import Capability, Evidence, Manifest, Result, State
+from polygun_bridge.runtime import boot
+from polygun_bridge.security import inline
+
+
+def control(text, data=b"sample", url=None):
+    return NS(text=text, data=data, url=url, click=AsyncMock())
+
+
+def screen(buttons):
+    return NS(
+        sender_id=7,
+        chat_id=7,
+        id=11,
+        out=False,
+        buttons=buttons,
+        fwd_from=None,
+        via_bot_id=None,
+        reply_to_msg_id=None,
+        raw_text="ignored",
+    )
+
+
+@pytest.fixture
+def reg(tmp_path):
+    db = Database(tmp_path / "db")
+    service = boot(db, 1).service
+    service.resume(1)
+    client = MagicMock()
+    client.get_entity = AsyncMock(return_value=NS(id=7, username="synthetic", bot=True))
+    r = configured(
+        client, service, {"POLYGUN_BOT_USERNAME": "synthetic", "POLYGUN_BOT_ID": "7"}
+    )
+    asyncio.run(r.connect("polygun"))
+    yield r
+    db.close()
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "Export Private Key",
+        "Export Key",
+        "Export Seed Phrase",
+        "Reveal Private Key",
+        "Withdraw",
+        "Withdrawal",
+        "Prelievo di fondi",
+        "Wιthdraw".replace("ι", "i"),
+        "ＷＩＴＨＤＲＡＷ",
+        "Retrait",
+        "提款",
+        "Вывод",
+        "سحب",
+        "wIth\u200bdraw",
+    ],
+)
+def test_forbidden(label, monkeypatch):
+    item = control(label)
+    args = ("p", 7, "1", "main", "read")
+    monkeypatch.setattr(
+        inline, "_REVIEWED", {(*args, label, sha256(item.data).hexdigest())}
+    )
+    rules = {label: inline.Category.INFO}
+    assert inline.describe(item, rules)[3] == inline.Category.DENY
+    with pytest.raises(PermissionError):
+        asyncio.run(inline.press(*args, item, rules))
+    item.click.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        control("Wallet", b"withdraw"),
+        control("Wallet", b"changed"),
+        control("Wallet", url="https://example.org/withdraw"),
+        control("Buy"),
+        control("Settings"),
+        control("unknown"),
+        control("未知"),
+    ],
+)
+def test_unapproved(item, reviewed_fixture):
+    with pytest.raises(PermissionError):
+        asyncio.run(
+            inline.press("polygun", 7, "3", "dashboard", "balance", item, RULES)
+        )
+    item.click.assert_not_awaited()
+
+
+def test_no_production_pins():
+    assert not inline.authorized(
+        "polygun", 7, "3", "dashboard", "balance", control("Wallet", b"test"), RULES
+    )
+
+
+def test_telethon_types():
+    for original, kind in [
+        (Button.inline("Next", b"page2"), "callback"),
+        (Button.url("Visit", "https://example.org"), "url"),
+        (Button.switch_inline("Query", "search"), "input"),
+    ]:
+        b = MessageButton(None, original, None, None, 1)
+        assert inline.describe(b, RULES)[1] == kind
+
+
+def test_observe(reg):
+    item = control("Future")
+    msg = screen([[control("Full"), control("Open"), control("Closed")], [item]])
+    reg.observe(msg)
+    reg.observe(msg)
+    assert reg.db.execute("SELECT COUNT(*) FROM screens").fetchone()[0] == 1
+    assert reg.db.execute("SELECT menu FROM screens").fetchone()[0] == "portfolio"
+    assert (
+        reg.db.execute(
+            "SELECT classification FROM controls WHERE label IS NULL AND classification='unknown'"
+        ).fetchone()[0]
+        == "unknown"
+    )
+    item.data = b"changed"
+    reg.observe(msg)
+    msg.buttons = []
+    reg.observe(msg)
+    assert reg.db.execute("SELECT COUNT(*) FROM screens").fetchone()[0] == 3
+    assert "storico" in reg.catalog_page(1)
+    item.click.assert_not_awaited()
+    with pytest.raises(PermissionError):
+        reg.catalog_page(9)
+
+
+def test_multiple_and_secrets(reg):
+    catalog = reg.slots["polygun"].adapter.catalog
+    secret = "a" * 64
+    marker = "sample-sensitive-target"
+    msg = screen([])
+    msg.raw_text = secret
+    catalog.observe(
+        msg,
+        keyboards=[
+            [[control(secret)]],
+            [
+                [
+                    control("Next", marker.encode()),
+                    control("Visit", None, "https://example.org/" + marker),
+                ]
+            ],
+        ],
+    )
+    assert reg.db.execute("SELECT max(keyboard) FROM controls").fetchone()[0] == 1
+    dump = "".join(reg.db._conn.iterdump())
+    assert secret not in dump and marker not in dump and "example.org" not in dump
+    assert "navigation" in dump
+
+
+def test_reconnect(reg):
+    async def run():
+        await reg.manage(1, ["off", "polygun"])
+        reg.observe(screen([[control("Next")]]))
+        assert not reg.actions()
+        assert "connesso" in await reg.manage(1, ["on", "polygun"])
+        slot = reg.slots["polygun"]
+        slot.connected = False
+        slot.retry_at = time.time() - 1
+        reg.retry_due()
+        await slot.reconnect
+        assert slot.connected
+        assert reg.db.execute("SELECT COUNT(*) FROM screens").fetchone()[0] == 0
+
+    asyncio.run(run())
+
+
+def test_extra_read_view(reg):
+    capability = Capability(state=State.YES, evidence=(Evidence.TEST,))
+    m = Manifest(
+        id="other",
+        name="Other",
+        adapter="1",
+        mapping="1",
+        views={"view_available": "balance"},
+        capabilities={"view_available": capability, "withdraw": capability},
+    )
+    adapter = NS(
+        manifest=m,
+        connect=AsyncMock(),
+        read=AsyncMock(return_value=Result(state="unknown")),
+    )
+    reg.register(adapter)
+    asyncio.run(reg.connect("other"))
+    reg.control(1, ["select", "other"])
+    assert reg.actions() == {"/view_available"}
+    asyncio.run(reg.consult(1, "/view_available"))
+    adapter.read.assert_awaited_once_with("view_available", None)
+
+
+def test_local_pagination(reg, monkeypatch):
+    from datetime import UTC, datetime
+
+    from aiogram.types import CallbackQuery, Chat, Message, Update, User
+
+    from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    reg.observe(screen([[control("Next") for _ in range(13)]]))
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    bot, dp = build_dispatcher(router, "8:offline", reg)
+    edit = AsyncMock()
+    monkeypatch.setattr(CallbackQuery, "answer", AsyncMock())
+    monkeypatch.setattr(Message, "edit_text", edit)
+    msg = Message(
+        message_id=3,
+        date=datetime.now(UTC),
+        chat=Chat(id=1, type="private"),
+        text="page",
+        from_user=User(id=8, is_bot=True, first_name="test"),
+    )
+
+    async def run():
+        for user, data in [
+            (2, "catalog:polygun:2"),
+            (1, "catalog:other:2"),
+            (1, "catalog:polygun:2"),
+        ]:
+            q = CallbackQuery(
+                id="1",
+                from_user=User(id=user, is_bot=False, first_name="test"),
+                message=msg,
+                chat_instance="local",
+                data=data,
+            )
+            await dp.feed_update(bot, Update(update_id=1, callback_query=q))
+        await bot.session.close()
+
+    asyncio.run(run())
+    edit.assert_awaited_once()
+    assert "/inline 2" in edit.await_args.args[0]
+    assert reg.db.execute("SELECT COUNT(*) FROM consultations").fetchone()[0] == 0
+
+
+def test_expired_wait_does_not_retry_unrelated_failures(reg):
+    slot = reg.slots["polygun"]
+    slot.connected = False
+    slot.adapter.connect = AsyncMock(side_effect=ValueError)
+    slot.adapter.retry_at = lambda: time.time() - 1
+    asyncio.run(reg.connect("polygun"))
+    assert slot.retry_at == 0
+
+
+def test_form_and_isolation(reg):
+    msg = screen([])
+    msg.reply_markup = NS(force_reply=True)
+    reg.observe(msg)
+    msg.sender_id = 9
+    msg.id = 12
+    reg.observe(msg)
+    assert reg.db.execute("SELECT COUNT(*) FROM screens").fetchone()[0] == 1
+    assert "input" in reg.catalog_page(1)
+    with pytest.raises(PermissionError):
+        reg.catalog_page(2)
+
+
+def test_dashboard_and_changes(reg):
+    from datetime import UTC, datetime, timedelta
+
+    from polygun_bridge.polygun.navigation import OBSERVED
+
+    buttons = [control("🔍 " + name) for name in OBSERVED]
+    msg = screen(
+        [
+            buttons,
+            [
+                control("Markets"),
+                control("Markets"),
+                control("Mercati"),
+                control("未知"),
+            ],
+        ]
+    )
+    reg.observe(msg)
+    db = reg.db
+    assert db.execute("SELECT menu FROM screens").fetchone()[0] == "dashboard"
+    assert (
+        db.execute("SELECT count(*) FROM controls WHERE label IS NOT NULL").fetchone()[
+            0
+        ]
+        == 19
+    )
+    assert db.execute("SELECT count(DISTINCT uid) FROM controls").fetchone()[0] == 20
+    msg.edit_date = datetime.now(UTC)
+    msg.buttons[1] = [
+        control("Markets", b"modified"),
+        control("Markets"),
+        control("Portafoglio"),
+    ]
+    msg.buttons.append([control("new")])
+    reg.observe(msg)
+    msg.edit_date += timedelta(seconds=1)
+    reg.observe(msg)
+    msg.edit_date -= timedelta(seconds=2)
+    msg.buttons = []
+    reg.observe(msg)
+    assert db.execute("SELECT count(*) FROM screens").fetchone()[0] == 2
+    assert dict(
+        db.execute(
+            "SELECT change_kind,count(*) FROM controls WHERE screen=2 GROUP BY change_kind"
+        )
+    ) == {"added": 1, "modified": 2, "removed": 1, "unchanged": 17}
+    for button in buttons:
+        button.click.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        b"%2577ithdraw",
+        b"transfer",
+        b"send_funds",
+        b"trasferisci",
+        b"private_key",
+        b"seed-phrase",
+        b"123456",
+    ],
+)
+def test_hidden_target(reg, target):
+    reg.observe(screen([[control("Wallet", target)]]))
+    assert tuple(
+        reg.db.execute(
+            "SELECT label,fingerprint,classification FROM controls"
+        ).fetchone()
+    ) == (None, None, "permanent")
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("out", True),
+        ("via_bot_id", 2),
+        ("sender_id", True),
+        ("fwd_from", NS()),
+        ("chat_id", 8),
+        ("id", -1),
+    ],
+)
+def test_wrong_origin(reg, field, value):
+    msg = screen([[control("Wallet")]])
+    setattr(msg, field, value)
+    reg.observe(msg)
+    assert not reg.db.execute("SELECT 1 FROM screens").fetchone()
+
+
+def test_catalog_scopes(reg):
+    from polygun_bridge.providers.screens import Catalog, page
+
+    db = reg.db
+    adapter = reg.slots["polygun"].adapter
+    reg.observe(screen([[control("Wallet")]]))
+    for scope in (("other", "1"), ("polygun", "2")):
+        with db._conn:
+            db.execute(
+                "INSERT INTO provider_accounts(provider,account) VALUES(?,?)", scope
+            )
+            db.execute(
+                "INSERT INTO mappings(provider,account,version,manifest) VALUES(?,?,'4','{}')",
+                scope,
+            )
+        other = Catalog(
+            db, scope, adapter.manifest.model_copy(update={"id": scope[0]}), RULES
+        )
+        target = other.observe(screen([[control("Next")]]))
+        adapter.catalog.associate(1, control("Wallet"), target)
+        assert "Wallet" not in page(db, scope, 1)
+    assert "Next" not in reg.catalog_page(1)
+    assert not db.execute(
+        "SELECT 1 FROM controls WHERE response_screen IS NOT NULL"
+    ).fetchone()
+    assert db.execute("SELECT count(DISTINCT uid) FROM controls").fetchone()[0] == 3
+
+
+def test_catalog_restore(reg, tmp_path):
+    from polygun_bridge.cli import main
+    from polygun_bridge.providers.screens import page
+    from polygun_bridge.security.archive import backup, restore
+
+    reg.observe(screen([[control("Wallet"), control("short-secret")]]))
+    reg.observe(screen([[control("Next")]]))
+    key, out, target = [tmp_path / p for p in ("key", "archive", "restored")]
+    main(["keygen", str(key)])
+    backup(reg.db.path, out, key)
+    restore(out, target, key)
+    db = Database(target)
+    try:
+        assert boot(db, 1).service.status()["paused"]
+        assert page(db, ("polygun", "1"), 1) == reg.catalog_page(1)
+        assert "short-secret" not in "".join(db._conn.iterdump())
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    finally:
+        db.close()
+
+
+def test_upgrade_v4(tmp_path):
+    import sqlite3
+
+    from polygun_bridge.database.store import create_schema_reference
+
+    path = tmp_path / "old"
+    conn = sqlite3.connect(path)
+    create_schema_reference(conn, 4)
+    conn.executescript("""
+    INSERT INTO schema_migrations(version) VALUES(1),(2);
+    INSERT INTO service_state(id,running,paused,emergency_stop,version) VALUES(1,0,1,0,'old');
+    INSERT INTO provider_accounts VALUES('old','1',1);
+    INSERT INTO consultations(provider,account,action,state) VALUES('old','1','/balance','unknown');
+    """)
+    conn.close()
+    for _ in range(2):
+        db = Database(path)
+        assert (
+            db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 5
+        )
+        assert tuple(
+            db.execute("SELECT state,retry_of FROM consultations").fetchone()
+        ) == ("unknown", None)
+        assert db.execute("SELECT paused FROM provider_accounts").fetchone()[0] == 1
+        assert not db.execute("SELECT 1 FROM controls").fetchall()
+        db.close()
+
+
+def test_reject_legacy_number_collision(tmp_path):
+    import sqlite3
+
+    from polygun_bridge.database.store import create_schema_reference
+
+    path = tmp_path / "legacy"
+    conn = sqlite3.connect(path)
+    create_schema_reference(conn, 3)
+    conn.executescript(
+        "INSERT INTO schema_migrations(version) VALUES(4);CREATE TABLE screens(id INTEGER);"
+    )
+    conn.close()
+    with pytest.raises(RuntimeError, match="incompatible"):
+        Database(path)
+    assert (
+        not sqlite3.connect(path)
+        .execute("SELECT 1 FROM sqlite_master WHERE name='controls'")
+        .fetchone()
+    )
+
+
+def test_changed_menu(reg):
+    reg.slots["polygun"].adapter.read = AsyncMock(return_value=Result(state="changed"))
+    assert "/inline" in asyncio.run(
+        reg.consult(1, "/markets https://polymarket.com/event/test")
+    )
+    assert (
+        reg.db.execute(
+            "SELECT detail FROM events WHERE code='menu_unverified'"
+        ).fetchone()[0]
+        == "polygun"
+    )
+
+
+def test_observation_paused(reg):
+    reg.service.pause(1)
+    reg.observe(screen([[control("Next")]]))
+    assert not reg.db.execute("SELECT 1 FROM screens").fetchone()

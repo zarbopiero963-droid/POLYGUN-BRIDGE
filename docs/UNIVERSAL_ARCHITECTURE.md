@@ -27,3 +27,11 @@ Le connessioni iniziali partono in parallelo. Il primo provider connesso rende d
 La migrazione transazionale conserva gli ID v3 e introduce retry_of. Un indice univoco protegge il tentativo iniziale e un secondo indice impedisce più tentativi pending sullo stesso segnale per provider e account. Ogni ID precedente può essere usato una sola volta. Un trigger verifica stato, provider, account, azione e segnale della consultazione precedente. Gli archivi v2 e v3 sono verificati contro il rispettivo schema prima di aggiornare la copia temporanea. La nuova versione accetta anche gli archivi v4.
 
 La disattivazione locale interrompe connessione e lettura e attende la chiusura. Una riattivazione sovrapposta attende il rilascio delle risorse. Lo spegnimento del runtime chiude gli adattatori prima della sessione Telethon, senza trasformare una normale uscita in una pausa persistente. Nessun recupero di connessione effettua letture automatiche.
+
+## Osservazione passiva e SQLite v5
+
+Telethon consegna nuovi messaggi e modifiche al registro. Il registro controlla stato e provider connesso. Catalog verifica origine e contesto, separa provider e account e scrive screens e controls in una transazione. Lo stesso percorso serve durante le consultazioni. Il catalogo è privo di client Telegram. La paginazione Aiogram è locale e riservata al proprietario.
+
+La v5 segue la v4 ufficiale con retry_of, che resta invariata. Un database sperimentale della vecchia #12 con numero v4 incompatibile viene rifiutato. Conservare la copia originale. La riconnessione dopo FloodWait o timeout riguarda la connessione del provider e non ripete la consultazione. Restano valide le condizioni di /retry.
+
+Le associazioni tra controlli e risposte richiedono un abbinamento univoco nella stessa mappatura. La navigazione richiede sia i byte verificati con validatore di risposta sia il consenso nel registro di codice per provider, peer, versione, menu, azione, testo e impronta. Entrambi i registri di produzione sono vuoti. Prelievi, trasferimenti e chiavi sono esclusi. Nessuno sblocco dal gestionale.

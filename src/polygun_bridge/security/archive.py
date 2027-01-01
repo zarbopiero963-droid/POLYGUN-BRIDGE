@@ -76,7 +76,7 @@ def _validate_bridge(db):
         "SELECT version FROM schema_migrations ORDER BY version"
     ).fetchall()
     version = len(versions)
-    if version not in (2, 3, SCHEMA_VERSION) or versions != [
+    if version not in (2, 3, 4, SCHEMA_VERSION) or versions != [
         (i,) for i in range(1, version + 1)
     ]:
         raise ValueError("invalid bridge migration history")

@@ -351,7 +351,7 @@ def test_v3_history_and_backup(tmp_path):
                 current.execute(
                     "SELECT MAX(version) FROM schema_migrations"
                 ).fetchone()[0]
-                == 4
+                == 5
             )
             assert tuple(
                 current.execute(

@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import re
+import time
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -11,7 +13,9 @@ from ..mapping import READ_KINDS, normalize, save
 from ..models import Freshness
 from ..parsers.messages import valid_market
 from ..security.access import assert_owner
+from ..security.inline import prohibited
 from .base import Adapter, Result, State
+from .screens import page
 
 
 @dataclass
@@ -25,6 +29,8 @@ class Slot:
     closing: asyncio.Task | None = None
     resources: bool = False
     close_failed: bool = False
+    retry_at: float = 0
+    reconnect: asyncio.Task | None = None
 
 
 class Registry:
@@ -41,6 +47,11 @@ class Registry:
         m = adapter.manifest
         if m.id == "polycopy" or m.id in self.slots or not 0 < timeout <= 120:
             raise ValueError
+        if any(
+            not re.fullmatch("view_[a-z0-9_]{1,24}", k) or prohibited(k)
+            for k in m.views
+        ):
+            raise ValueError("unsafe view")
         if m.telegram_id is not None:
             if m.telegram_id in self.peer_ids or m.telegram_id in (
                 777000,
@@ -49,7 +60,7 @@ class Registry:
                 raise ValueError("reserved Telegram identity")
             self.peer_ids.add(m.telegram_id)
         scope = self.scope(m.id)
-        manifest = m.model_dump_json()
+        manifest = m.model_dump_json(exclude={"views"} if not m.views else set())
         with self.db._conn:
             self.db.execute(
                 "INSERT OR IGNORE INTO provider_accounts(provider,account) VALUES(?,?)",
@@ -116,6 +127,7 @@ class Registry:
             slot.close_failed = False
 
     async def _connect(self, key, slot):
+        slot.retry_at = 0
         slot.denied = False
         for delay in (0, 1, 3):
             await asyncio.sleep(delay)
@@ -140,15 +152,46 @@ class Registry:
                 await self._release(slot)
                 return
             except Exception:  # noqa: BLE001 - isolate a faulty adapter
+                self._defer(slot)
                 await self._release(slot)
                 return
 
+    def _defer(self, slot):
+        deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
+        if deadline > time.time():
+            slot.retry_at = deadline
+            slot.connected = False
+
+    def retry_due(self):
+        status = self.service.status()
+        if (
+            self.stopped
+            or not status["running"]
+            or status["paused"]
+            or status["emergency_stop"]
+        ):
+            return
+        for key, slot in self.slots.items():
+            if (
+                slot.retry_at
+                and slot.retry_at <= time.time()
+                and not slot.task
+                and not slot.closing
+                and not self.paused(key)
+            ):
+                slot.retry_at = 0
+                if not slot.reconnect or slot.reconnect.done():
+                    slot.reconnect = asyncio.create_task(self.connect(key))
+
     def _stop(self, slot):
+        slot.retry_at = 0
         slot.connected = False
         if slot.closing:
             return
         pending = [
-            task for task in (slot.connecting, slot.task) if task and not task.done()
+            task
+            for task in (slot.connecting, slot.task, slot.reconnect)
+            if task and not task.done()
         ]
         for task in pending:
             task.cancel()
@@ -206,11 +249,22 @@ class Registry:
         return {
             "/" + k
             for k, v in slot.adapter.manifest.capabilities.items()
-            if "/" + k in READ_KINDS
+            if ("/" + k in READ_KINDS or k in slot.adapter.manifest.views)
             and v.state in (State.YES, State.PARTIAL)
             and v.evidence
             and not (buttons and v.requires_argument)
         }
+
+    def catalog_page(self, actor, number=1):
+        assert_owner(actor, self.service.owner_id)
+        if self.selected not in self.slots:
+            return "Nessun provider selezionato"
+        return page(self.db, self.scope(self.selected), number)
+
+    async def manage(self, actor, args):
+        if len(args) == 2 and args[0] in ("on", "off"):
+            return await self.set_enabled(actor, args[1], args[0] == "on")
+        return self.control(actor, args)
 
     def control(self, actor, args):
         assert_owner(actor, self.service.owner_id)
@@ -341,6 +395,14 @@ class Registry:
                     f"Risposta non verificata. Messaggio {result.freshness.value}. "
                     "Nessun dato registrato. Aggiorna la schermata nella chat del provider."
                 )
+            if result.state == "changed":
+                state = "unknown"
+                with self.db._conn:
+                    self.db.execute(
+                        "INSERT INTO events(level,code,detail) VALUES('warning','menu_unverified',?)",
+                        (key,),
+                    )
+                return "Risposta non verificata. Controlla la schermata con /inline."
             if result.state == "correlated":
                 state = "correlated"
                 if cmd == "/markets":
@@ -359,7 +421,7 @@ class Registry:
                     scope,
                     result.payload,
                     slot.adapter.manifest.mapping,
-                    expected=cmd,
+                    expected="/" + slot.adapter.manifest.views.get(cmd[1:], cmd[1:]),
                 )
                 state = "received"
                 values = normalize(result.payload).model_dump(
@@ -379,6 +441,11 @@ class Registry:
         except (ConnectionError, TimeoutError):
             self._stop(slot)
             await asyncio.shield(slot.closing)
+            if not self.stopped and not self.paused(key):
+                slot.retry_at = time.time() + 5
+            raise
+        except Exception:
+            self._defer(slot)
             raise
         finally:
             slot.task = None
@@ -387,6 +454,33 @@ class Registry:
                     "UPDATE consultations SET state=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND state='pending'",
                     (state, receipt),
                 )
+
+    def observe(self, message):
+        status = self.service.status()
+        if (
+            self.stopped
+            or not status["running"]
+            or status["paused"]
+            or status["emergency_stop"]
+        ):
+            return
+        for key, slot in self.slots.items():
+            if (
+                slot.adapter.manifest.telegram_id != message.chat_id
+                or not slot.connected
+                or self.paused(key)
+            ):
+                continue
+            catalog = getattr(slot.adapter, "catalog", None)
+            if catalog:
+                try:
+                    catalog.observe(message)
+                except (ValueError, TypeError, AttributeError, OverflowError):
+                    with self.db._conn:
+                        self.db.execute(
+                            "INSERT INTO events(level,code,detail) VALUES('warning','invalid_markup',?)",
+                            (key,),
+                        )
 
     def cancel(self):
         for slot in self.slots.values():

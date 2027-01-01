@@ -10,8 +10,9 @@ from polygun_bridge import __version__
 
 from .v3 import SQL as V3
 from .v4 import SQL as V4
+from .v5 import SQL as V5
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def migrate_providers(connection, version, target=SCHEMA_VERSION):
@@ -19,6 +20,8 @@ def migrate_providers(connection, version, target=SCHEMA_VERSION):
         connection.executescript(V3)
     if version < 4 <= target:
         connection.executescript(V4)
+    if version < 5 <= target:
+        connection.executescript(V5)
 
 
 _SCHEMA = """
@@ -159,13 +162,20 @@ class Database:
             version = self.execute(
                 "SELECT max(version) FROM schema_migrations"
             ).fetchone()[0]
-            if version not in (1, 2, 3, SCHEMA_VERSION):
+            if version not in (1, 2, 3, 4, SCHEMA_VERSION):
                 raise RuntimeError("unsupported schema")
+            if (
+                version == 4
+                and not self.execute(
+                    "SELECT 1 FROM pragma_table_info('consultations') WHERE name='retry_of'"
+                ).fetchone()
+            ):
+                raise RuntimeError("incompatible v4 schema")
         self._conn.executescript(_SCHEMA)
         row = self._conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()
-        if row["v"] not in (None, 1, 2, 3, SCHEMA_VERSION):
+        if row["v"] not in (None, 1, 2, 3, 4, SCHEMA_VERSION):
             raise RuntimeError("unsupported schema")
         if row["v"] is None:
             self._conn.execute(

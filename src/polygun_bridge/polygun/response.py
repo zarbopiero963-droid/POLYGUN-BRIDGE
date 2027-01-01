@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from ..mapping import normalize
 from ..parsers.messages import valid_market
+from ..security.inline import prohibited, sensitive
 
 LABELS = {
     "balance": {"Tradable Balance": "balance", "Current Trading Balance": "balance"},
@@ -38,7 +39,11 @@ def market_links(message):
         for row in getattr(message, "buttons", None) or []
         for button in row
     )
-    return sorted(link for link in links if valid_market(link))
+    return sorted(
+        link
+        for link in links
+        if valid_market(link) and not prohibited(link) and not sensitive(link)
+    )
 
 
 def extract(action, message, url=None):

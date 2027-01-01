@@ -15,6 +15,8 @@ from polygun_bridge.polygun.catalog import (
     MenuMismatch,
 )
 
+from ..security.inline import authorized, prohibited, sensitive
+from .catalog import RULES
 from .navigation import select_button
 
 
@@ -34,13 +36,23 @@ class PolyGunClient:
         button, validate = select_button(
             self.transport.peer_id, action, self.transport.buttons
         )
+        if not authorized(
+            "polygun",
+            self.transport.peer_id,
+            "4",
+            "unclassified",
+            action,
+            button,
+            RULES,
+        ):
+            raise MenuMismatch
         reply = self.transport.click(button.data)
         if validate(reply) is not True:
             raise MenuMismatch
         return reply
 
     def open_market_url(self, url: str) -> str:
-        if not valid_market(url):
+        if not valid_market(url) or sensitive(url) or prohibited(url):
             raise MenuMismatch("refusing non-Polymarket url")
         reply = self.transport.send_text(url)
         if not reply:
