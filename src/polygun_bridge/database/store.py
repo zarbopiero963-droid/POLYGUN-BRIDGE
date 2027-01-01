@@ -8,9 +8,18 @@ from pathlib import Path
 
 from polygun_bridge import __version__
 
-from .v3 import SQL
+from .v3 import SQL as V3
+from .v4 import SQL as V4
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
+
+
+def migrate_providers(connection, version, target=SCHEMA_VERSION):
+    if version < 3 <= target:
+        connection.executescript(V3)
+    if version < 4 <= target:
+        connection.executescript(V4)
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -120,8 +129,7 @@ def create_schema_reference(
     connection.executescript(_SCHEMA)
     for statement in _V2_INDEXES:
         connection.execute(statement)
-    if version == 3:
-        connection.executescript(SQL)
+    migrate_providers(connection, 2, version)
 
 
 class Database:
@@ -151,13 +159,13 @@ class Database:
             version = self.execute(
                 "SELECT max(version) FROM schema_migrations"
             ).fetchone()[0]
-            if version not in (1, 2, SCHEMA_VERSION):
+            if version not in (1, 2, 3, SCHEMA_VERSION):
                 raise RuntimeError("unsupported schema")
         self._conn.executescript(_SCHEMA)
         row = self._conn.execute(
             "SELECT MAX(version) AS v FROM schema_migrations"
         ).fetchone()
-        if row["v"] not in (None, 1, 2, SCHEMA_VERSION):
+        if row["v"] not in (None, 1, 2, 3, SCHEMA_VERSION):
             raise RuntimeError("unsupported schema")
         if row["v"] is None:
             self._conn.execute(
@@ -177,8 +185,7 @@ class Database:
                     "INSERT INTO schema_migrations(version) VALUES (?)",
                     (2,),
                 )
-        if row["v"] != SCHEMA_VERSION:
-            self._conn.executescript(SQL)
+        migrate_providers(self._conn, row["v"] or 2)
         self.execute(
             "UPDATE service_state SET version=? WHERE id=1 AND version<>?",
             (__version__, __version__),

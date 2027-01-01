@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -20,10 +21,14 @@ class Slot:
     task: asyncio.Task | None = None
     denied: bool = False
     connecting: asyncio.Task | None = None
+    closing: asyncio.Task | None = None
+    resources: bool = False
+    close_failed: bool = False
 
 
 class Registry:
     def __init__(self, service):
+        self.stopped = False
         self.service = service
         self.db = service.db
         self.slots = {}
@@ -78,35 +83,96 @@ class Registry:
 
     async def connect(self, key):
         slot = self.slots[key]
-        if self.paused(key) or slot.connected:
+        if slot.closing:
+            await asyncio.shield(slot.closing)
+        if self.stopped or self.paused(key) or slot.connected or slot.task:
             return
-        if slot.connecting:
-            await asyncio.shield(slot.connecting)
-            return
-        slot.connecting = asyncio.create_task(self._connect(key, slot))
+        if not slot.connecting or slot.connecting.done():
+            slot.connecting = asyncio.create_task(self._connect(key, slot))
+        task = slot.connecting
         try:
-            await slot.connecting
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if asyncio.current_task().cancelling():
+                raise
+            # A concurrent off interrupted this provider's connection.
         finally:
-            slot.connecting = None
+            if slot.connecting is task and task.done():
+                slot.connecting = None
+
+    async def _release(self, slot):
+        slot.connected = False
+        if not slot.resources:
+            return
+        try:
+            async with asyncio.timeout(min(slot.timeout, 5)):
+                await slot.adapter.close()
+        except Exception:  # noqa: BLE001 - never disclose adapter exceptions
+            slot.close_failed = True
+            logging.getLogger("polygun_bridge").warning("adapter_close_failed")
+        else:
+            slot.resources = False
+            slot.close_failed = False
 
     async def _connect(self, key, slot):
         slot.denied = False
         for delay in (0, 1, 3):
-            try:
-                await asyncio.sleep(delay)
-                if self.paused(key):
+            await asyncio.sleep(delay)
+            if self.stopped or self.paused(key):
+                return
+            if slot.resources:
+                await self._release(slot)
+                if slot.close_failed:
                     return
+            slot.resources = True
+            try:
                 async with asyncio.timeout(slot.timeout):
                     await slot.adapter.connect()
-                slot.connected = not self.paused(key)
+                slot.connected = not (self.paused(key) or self.stopped or slot.closing)
                 return
             except (ConnectionError, TimeoutError):
-                continue
+                await self._release(slot)
+                if slot.close_failed:
+                    return
             except PermissionError:
                 slot.denied = True
+                await self._release(slot)
                 return
-            except Exception:  # noqa: BLE001 - keep other providers available
+            except Exception:  # noqa: BLE001 - isolate a faulty adapter
+                await self._release(slot)
                 return
+
+    def _stop(self, slot):
+        slot.connected = False
+        if slot.closing:
+            return
+        pending = [
+            task for task in (slot.connecting, slot.task) if task and not task.done()
+        ]
+        for task in pending:
+            task.cancel()
+
+        async def drain():
+            try:
+                await asyncio.gather(*pending, return_exceptions=True)
+                await self._release(slot)
+            finally:
+                slot.closing = None
+
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            asyncio.run(drain())
+        else:
+            slot.closing = loop.create_task(drain())
+
+    async def set_enabled(self, actor, key, enabled):
+        self.control(actor, ["on" if enabled else "off", key])
+        if enabled:
+            await self.connect(key)
+        elif self.slots[key].closing:
+            await asyncio.shield(self.slots[key].closing)
+        return self.control(actor, [])
 
     async def start(self):
         pending = {asyncio.create_task(self.connect(k)) for k in self.slots}
@@ -122,11 +188,11 @@ class Registry:
             raise PermissionError("no trusted provider")
 
     async def shutdown(self):
-        tasks = list(getattr(self, "starting", ()))
+        self.stopped = True
         for slot in self.slots.values():
-            tasks.extend(t for t in (slot.task, slot.connecting) if t)
-        for task in tasks:
-            task.cancel()
+            self._stop(slot)
+        tasks = [s.closing for s in self.slots.values() if s.closing]
+        tasks.extend(t for t in getattr(self, "starting", ()) if not t.done())
         await asyncio.gather(*tasks, return_exceptions=True)
 
     def actions(self, *, buttons=False):
@@ -148,6 +214,8 @@ class Registry:
     def control(self, actor, args):
         assert_owner(actor, self.service.owner_id)
         if args:
+            if self.stopped:
+                raise PermissionError
             op, key = args
             slot = self.slots[key]
             if op == "select":
@@ -160,17 +228,13 @@ class Registry:
                         (int(op == "off"), *self.scope(key)),
                     )
                 if op == "off":
-                    slot.connected = False
-                    if slot.connecting:
-                        slot.connecting.cancel()
-                    if slot.task:
-                        slot.task.cancel()
+                    self._stop(slot)
             else:
                 raise ValueError
         return (
             "/providers select|off|on ID\n"
             + "\n".join(
-                f"{'*' if k == self.selected else '-'} {k} {('pausa' if self.paused(k) else 'connesso' if s.connected else 'offline')}"
+                f"{'*' if k == self.selected else '-'} {k} {('chiusura fallita' if s.close_failed else 'pausa' if self.paused(k) else 'connesso' if s.connected else 'offline')}"
                 for k, s in self.slots.items()
             )
             + ("\nConfigurazione incompleta" if self.unavailable else "")
@@ -210,6 +274,21 @@ class Registry:
         assert_owner(actor, self.service.owner_id)
         cmd, *args = text.split()
         key = self.selected
+        previous = None
+        if cmd == "/retry":
+            if len(args) != 1 or not args[0].isascii() or not args[0].isdecimal():
+                raise ValueError("use /retry CONSULTATION_ID")
+            previous = int(args[0])
+            row = self.db.execute(
+                """SELECT request_id FROM consultations
+                WHERE id=? AND provider=? AND account=? AND action='/markets'
+                AND request_id IS NOT NULL AND state IN ('suspended','unknown')
+                AND NOT EXISTS (SELECT 1 FROM consultations WHERE retry_of=?)""",
+                (previous, *self.scope(key), previous),
+            ).fetchone()
+            if not row:
+                raise PermissionError("not retryable")
+            cmd, args = "/markets", [str(row[0])]
         status = self.service.status()
         if (
             cmd not in self.actions()
@@ -246,8 +325,8 @@ class Registry:
         scope = self.scope(key)
         with self.db._conn:
             receipt = self.db.execute(
-                "INSERT INTO consultations(provider,account,request_id,action,state) VALUES(?,?,?,?,'pending')",
-                (*scope, request, cmd),
+                "INSERT INTO consultations(provider,account,request_id,action,state,retry_of) VALUES(?,?,?,?,'pending',?)",
+                (*scope, request, cmd, previous),
             ).lastrowid
         state = "suspended"
         try:
@@ -275,7 +354,8 @@ class Registry:
             state = "unknown"
             return "Risposta non verificata. Controlla la chat originale."
         except (ConnectionError, TimeoutError):
-            slot.connected = False
+            self._stop(slot)
+            await asyncio.shield(slot.closing)
             raise
         finally:
             slot.task = None

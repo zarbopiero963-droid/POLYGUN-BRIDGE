@@ -216,7 +216,7 @@ def test_fees():
 
 def test_migration(router):
     db = router.db
-    db.execute("DELETE FROM schema_migrations WHERE version=3")
+    db.execute("DELETE FROM schema_migrations WHERE version>=3")
     db.execute("DROP TRIGGER source_audit")
     db.execute("DROP TRIGGER notification_audit")
     for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
@@ -224,7 +224,7 @@ def test_migration(router):
     db.commit()
     db.migrate()
     db.migrate()
-    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 3
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 4
     assert router.sources.is_authorized("-42")
 
 

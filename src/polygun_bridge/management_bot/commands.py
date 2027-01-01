@@ -137,16 +137,17 @@ class ManagementRouter:
                 )
             elif cmd == "/history" and self.registry and self.registry.selected:
                 rows = self.db.execute(
-                    "SELECT id,action,request_id,state FROM consultations WHERE provider=? AND account=? ORDER BY id DESC LIMIT 20",
+                    "SELECT id,action,request_id,state,retry_of FROM consultations WHERE provider=? AND account=? ORDER BY id DESC LIMIT 20",
                     self.registry.scope(self.registry.selected),
                 )
                 queue = self.db.execute(
                     "SELECT id,state FROM requests r WHERE state='queued' AND NOT EXISTS (SELECT 1 FROM consultations c WHERE c.provider=? AND c.account=? AND c.request_id=r.id) ORDER BY id DESC LIMIT 20",
                     self.registry.scope(self.registry.selected),
                 )
-                return "Consultazioni e coda fonti\n" + "\n".join(
-                    str(tuple(r)) for r in [*rows, *queue]
-                )
+                return (
+                    "ID, azione, segnale, stato, tentativo precedente. "
+                    "Verifica la chat prima di /retry ID per un tentativo sospeso o incerto.\n"
+                ) + "\n".join(str(tuple(r)) for r in [*rows, *queue])
             elif cmd in ("/history", "/logs", "/stats"):
                 sql = {
                     "/history": "SELECT id,state,created_at FROM requests ORDER BY id DESC LIMIT 20",

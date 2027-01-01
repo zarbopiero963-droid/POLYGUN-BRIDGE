@@ -885,4 +885,4 @@ Le 30 sezioni precedenti restano il riferimento funzionale. POLYGUN-BRIDGE suppo
 - [Procedura di integrazione](docs/PROVIDER_INTEGRATION_GUIDE.md)
 - [Matrice dei requisiti](docs/REQUIREMENTS_MATRIX.md) e [roadmap](docs/ROADMAP.md)
 
-Il nuovo schema SQLite è la versione 3. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.
+Il nuovo schema SQLite è la versione 4. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.

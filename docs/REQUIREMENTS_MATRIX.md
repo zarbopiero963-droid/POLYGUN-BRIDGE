@@ -711,3 +711,5 @@ U15 | 10–14 | Guida di estensione e continuità | docs/PROVIDER_INTEGRATION_GU
 U16 | 3 | Dimensioni della selezione per #20 | models.py | issue20_dimensions, bad_line | #8 | modello | sintetica | parser semantico assente | B/C
 U17 | 7,9 | Visibilità e riconnessione Aiogram | management_bot/aiogram_bind.py | aiogram_reconnect_and_keyboard | #8 | collegato | sintetica | nessuna sessione autentica | B
 U18 | 8,9 | Revoca e correlazione per provider | providers/registry.py | test_runtime_safety.py test_scoped_polygun_read | #8 | collegato | sintetica | callback reali assenti | C
+U19 | 8 | Recupero manuale e storico dei tentativi | database/v4.py, providers/registry.py | test_provider_recovery.py | #22 | collegato | sintetica | singola istanza | B/E
+U20 | 9 | Riattivazione, cancellazione e chiusura isolata | providers/registry.py, providers/polygun.py | test_provider_recovery.py | #22 | collegato | sintetica | cancellazione cooperativa | B/E

@@ -55,7 +55,7 @@ Il comando precedente `sh scripts/update.sh DATA_DIR BACKUP_DIR` rimane disponib
 
 Eseguire un backup prima di procedere. Come root eseguire `sh scripts/uninstall.sh --keep-data` dal checkout. Le unità vengono arrestate e rimosse e la directory delle release viene spostata sotto /opt in una directory privata. Sono conservati utente, chiave, configurazione, sessione, archivi e dati. Revocare personalmente la sessione Telegram se il servizio viene dismesso.
 
-## Gestione universale, schema 3
+## Gestione universale, schema 4
 
 Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
 
@@ -63,4 +63,11 @@ Il comando /sources format ID json:link usa il campo link come URL. La presenza 
 
 Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Se il provider è offline dopo un timeout usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
 
-L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v3 in pausa. Per ritornare alla versione precedente utilizzare la copia v2 con il software v2.
+L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2 o v3 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v4 in pausa. Per ritornare alla versione precedente utilizzare la copia e il software della versione precedente.
+
+## Recupero manuale di una consultazione
+
+1. Controllare la chat del provider. Un timeout può verificarsi dopo la consegna del messaggio. Attendere se non è chiaro cosa sia accaduto.
+2. Verificare la selezione con /providers. Se i tentativi iniziali sono esauriti o la lettura è andata in timeout, usare `/providers on ID_PROVIDER` e verificare /connections. Questo riapre solo la connessione, senza ripetere una lettura. Se appare “chiusura fallita”, il provider è bloccato finché non riesce il rilascio delle risorse.
+3. In /history individuare l'ID della consultazione, prima colonna. Solo per l'ultimo tentativo suspended o unknown associato a un segnale valido, inviare personalmente `/retry ID_CONSULTAZIONE`. Per esempio, con consultazione 17 e segnale 5 usare `/retry 17`. Non usare 5. Ogni tentativo resta nello storico e può avere un solo successore.
+4. Le consultazioni dirette senza ID di coda non sono recuperabili con /retry. Le risposte received o correlated, la revoca della fonte, la scadenza, la pausa e l'arresto bloccano il recupero. Non viene riattivata una coda sospesa da un arresto di emergenza o da un ripristino.

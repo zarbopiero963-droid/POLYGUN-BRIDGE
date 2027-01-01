@@ -10,8 +10,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from ..database.store import SCHEMA_VERSION, create_schema_reference
-from ..database.v3 import SQL
+from ..database.store import SCHEMA_VERSION, create_schema_reference, migrate_providers
 from .access import read_private, require_private_file
 
 
@@ -77,7 +76,7 @@ def _validate_bridge(db):
         "SELECT version FROM schema_migrations ORDER BY version"
     ).fetchall()
     version = len(versions)
-    if version not in (2, SCHEMA_VERSION) or versions != [
+    if version not in (2, 3, SCHEMA_VERSION) or versions != [
         (i,) for i in range(1, version + 1)
     ]:
         raise ValueError("invalid bridge migration history")
@@ -144,8 +143,9 @@ def restore(source, target, key, replace=False):
         try:
             db.execute("PRAGMA trusted_schema=OFF")
             db.execute("PRAGMA foreign_keys=ON")
-            if _validate_bridge(db) == 2:
-                db.executescript(SQL)
+            version = _validate_bridge(db)
+            if version < SCHEMA_VERSION:
+                migrate_providers(db, version)
                 _validate_bridge(db)
             db.execute(
                 "UPDATE consultations SET state='suspended' WHERE state='pending'"

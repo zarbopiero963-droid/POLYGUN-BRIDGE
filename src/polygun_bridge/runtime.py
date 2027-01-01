@@ -164,9 +164,11 @@ async def run(router):
         finally:
             await bot.session.close()
     finally:
-        if registry:
-            await registry.shutdown()
-        await client.disconnect()
+        try:
+            if registry:
+                await registry.shutdown()
+        finally:
+            await client.disconnect()
 
 
 def main():

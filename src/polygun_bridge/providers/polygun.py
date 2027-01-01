@@ -59,6 +59,10 @@ class Provider:
             raise PermissionError
         self.reader = Reader(self.client, peer, self.service, managed=True)
 
+    async def close(self):
+        # The runtime, not this adapter, owns the shared Telethon client.
+        self.reader = None
+
     async def read(self, action, argument):
         try:
             await self.reader.consult(

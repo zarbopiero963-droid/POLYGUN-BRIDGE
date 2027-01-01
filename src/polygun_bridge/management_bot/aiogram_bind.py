@@ -69,7 +69,18 @@ def build_dispatcher(router, token, reader=None):
                 "Usa /markets ID oppure /markets URL", reply_markup=keyboard()
             )
             return
-        if text.split()[:1] and text.split()[0] in INFO:
+        parts = text.split()
+        if (
+            reader
+            and len(parts) == 3
+            and parts[0] == "/providers"
+            and parts[1] in ("on", "off")
+        ):
+            try:
+                result = await reader.set_enabled(actor, parts[2], parts[1] == "on")
+            except (KeyError, ValueError, PermissionError):
+                result = "Operazione rifiutata"
+        elif parts and parts[0] in INFO | {"/retry"}:
             try:
                 result = await reader.consult(actor, text)
                 event = "polygun_reply"
@@ -82,16 +93,6 @@ def build_dispatcher(router, token, reader=None):
                 result = "Consultazione non confermata. Controlla la chat del provider."
         else:
             result = router.handle(actor, text)
-            parts = text.split()
-            if (
-                reader
-                and parts[:2] == ["/providers", "on"]
-                and len(parts) == 3
-                and parts[2] in reader.slots
-                and result.startswith("/providers")
-            ):
-                await reader.connect(parts[2])
-                result = reader.control(actor, [])
             if text in ("/stop", "/emergency"):
                 event = "emergency_stop"
             elif text == "/restart":

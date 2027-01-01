@@ -9,3 +9,7 @@ Il Protocol Adapter in providers/base.py richiede manifest, connect() asincrono 
 - Il registro applica la selezione, i permessi, le scadenze e la persistenza. Le azioni finanziarie sono escluse dal contratto.
 
 Lo stato `correlated` indica una risposta collegata alla richiesta senza estrazione di dati strutturati. Il registro registra solo tale esito. Lo stato `received` è riservato ai payload validati. I comandi ammessi derivano da READ_KINDS, separatamente dalle capacità descrittive. L'adattatore deve richiamare la verifica della consultazione corrente prima dell'invio dopo operazioni asincrone. Il lettore PolyGun applica questo controllo anche dopo l'apertura della conversazione.
+
+## Chiusura e riattivazione
+
+Ogni adattatore implementa `async close()` idempotente anche dopo una connessione parziale. Deve rilasciare le risorse proprie e propagare la cancellazione delle coroutine. Non deve disconnettere il client Telethon condiviso. Il registro attende la fine delle operazioni annullate prima della chiusura. La chiusura ha un timeout cooperativo pari al minore fra cinque secondi e il timeout del provider. Se fallisce, il registro riprova il rilascio prima di una nuova connessione. Non vengono caricati adattatori esterni non revisionati.
