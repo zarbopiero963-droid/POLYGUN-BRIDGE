@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from aiogram import Bot, Dispatcher
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
+from ..polygun.navigation import UnverifiedButton
 from ..security.access import AccessDenied, assert_owner
 from .commands import COMMANDS, INFO, MENU
 
@@ -56,6 +57,8 @@ def build_dispatcher(router, token, reader=None):
             try:
                 result = await reader.consult(actor, text)
                 event = "polygun_reply"
+            except UnverifiedButton:
+                result = "Pulsante non verificato. Nessun clic eseguito. Consulta PolyGun direttamente."
             except TimeoutError:
                 event = "timeout"
                 result = "Tempo scaduto. Verifica la chat PolyGun."

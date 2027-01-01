@@ -123,6 +123,8 @@ def test_interrupted_request(router, client, case):
         if case == "timeout":
             raise TimeoutError
         return NS(
+            chat_id=7,
+            id=4,
             sender_id=6 if case == "wrong_sender" else 7,
             out=False,
             reply_to_msg_id=2 if case == "wrong_reply" else 3,

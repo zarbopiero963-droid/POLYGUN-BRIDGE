@@ -1,27 +1,29 @@
 """Synthetic boundaries stay in tests and never open sockets."""
 
 from dataclasses import dataclass, field
+
 import pytest
 
+from polygun_bridge.core.service import BridgeService
+from polygun_bridge.database.store import Database
 from polygun_bridge.polygun.catalog import (
-    MenuMismatch,
     LiveTradeRefused,
+    MenuMismatch,
     require_button,
 )
 from polygun_bridge.polygun.client import PolyGunClient
-from polygun_bridge.telegram.receiver import Incoming
-from polygun_bridge.telegram.wiring import drain_into
-from polygun_bridge.core.service import BridgeService
-from polygun_bridge.database.store import Database
 from polygun_bridge.queue.intake import Intake
 from polygun_bridge.sources.registry import SourceRegistry
+from polygun_bridge.telegram.receiver import Incoming
+from polygun_bridge.telegram.wiring import drain_into
 
 
 @dataclass
 class FakeTransport:
     """Deterministic stand-in used by tests. Not a connection to PolyGun."""
 
-    buttons: list[str]
+    peer_id = 7
+    buttons: list
     replies: dict[str, str] = field(default_factory=dict)
     sent: list[str] = field(default_factory=list)
 
@@ -29,10 +31,9 @@ class FakeTransport:
         self.sent.append(text)
         return self.replies.get(text, "")
 
-    def click(self, label: str) -> str:
+    def click(self, data: bytes) -> str:
+        label = next(b.text for b in self.buttons if b.data == data)
         require_button(label)
-        if label not in self.buttons:
-            raise MenuMismatch(f"button not available: {label}")
         self.sent.append(label)
         reply = self.replies.get(label)
         if not reply:
@@ -77,8 +78,22 @@ def test_offline_boundary(tmp_path):
         db.close()
 
 
-def test_refuse_unsafe_consultation():
-    transport = FakeTransport(["Wallet"], {"Wallet": "test"})
+def test_refuse_unsafe_consultation(monkeypatch):
+    from telethon import Button
+    from telethon.tl.custom import MessageButton
+
+    from polygun_bridge.polygun import navigation
+
+    button = MessageButton(None, Button.inline("Wallet", b"offline"), None, None, 2)
+    transport = FakeTransport([button], {"Wallet": "test"})
+    with pytest.raises(MenuMismatch):
+        PolyGunClient(transport).consult("balance")
+    assert not transport.sent
+    monkeypatch.setattr(
+        navigation,
+        "VERIFIED",
+        {(7, "balance", b"offline"): lambda reply: reply == "test"},
+    )
     client = PolyGunClient(transport)
     assert client.consult("balance") == "test"
     with pytest.raises(MenuMismatch):

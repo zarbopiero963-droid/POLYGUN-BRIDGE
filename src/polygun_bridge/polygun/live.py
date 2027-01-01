@@ -7,7 +7,8 @@ from telethon.errors import FloodWaitError
 
 from polygun_bridge.parsers.messages import valid_market
 
-from .catalog import INFO_ACTIONS, MenuMismatch
+from .catalog import MenuMismatch
+from .navigation import direct_reply, navigate
 
 
 class Reader:
@@ -82,59 +83,39 @@ class Reader:
                 try:
                     sent = await conv.send_message(url, link_preview=False)
                     reply = await conv.get_response(sent)
+                    direct_reply(reply, self.peer.id, sent.id)
                     self.check()
-                    if getattr(reply, "reply_to_msg_id", None) not in (None, sent.id):
-                        raise MenuMismatch
+                    self._record(request, cmd, url)
                 except BaseException:
                     if request:
-                        db.execute(
-                            "UPDATE requests SET state='suspended' WHERE id=?",
-                            (request,),
-                        )
-                        db.commit()
+                        with db._conn:
+                            db.execute(
+                                "UPDATE requests SET state='suspended' WHERE id=? AND state='in_progress'",
+                                (request,),
+                            )
                     raise
             else:
-                last = (await self.client.get_messages(self.peer, limit=1))[0]
-                if last.out or last.sender_id != self.peer.id:
-                    raise MenuMismatch
-                buttons = [
-                    b
-                    for row in last.buttons or []
-                    for b in row
-                    if isinstance(b.data, bytes) and b.data
-                ]
-                labels = [b.text for b in buttons]
-                if any(
-                    labels.count(INFO_ACTIONS[k]) != 1
-                    for k in ("markets", "portfolio", "orders", "balance")
-                ):
-                    raise MenuMismatch
+                await navigate(self.client, conv, self.peer, cmd[1:], self.check)
                 self.check()
-                await buttons[labels.index(INFO_ACTIONS[cmd[1:]])].click()
-                reply = await conv.get_response(last.id)
-                self.check()
-                if getattr(reply, "reply_to_msg_id", None) not in (None, last.id):
+                self._record(None, cmd, None)
+        return "Messaggio ricevuto. Verifica il contenuto nella chat privata PolyGun."
+
+    def _record(self, request, cmd, url):
+        db = self.service.db
+        with db._conn:
+            if request:
+                changed = db.execute(
+                    """UPDATE requests SET state='received' WHERE id=? AND state='in_progress'
+                       AND message_id IN (SELECT m.id FROM messages m JOIN sources s
+                       ON m.source_id=s.id WHERE s.enabled=1)""",
+                    (request,),
+                )
+                if changed.rowcount != 1:
                     raise MenuMismatch
-            if reply.sender_id != self.peer.id or not reply.raw_text or reply.out:
-                if request:
-                    db.execute(
-                        "UPDATE requests SET state='suspended' WHERE id=?", (request,)
-                    )
-                    db.commit()
-                raise MenuMismatch
-            # Keep metadata only. Never copy arbitrary wallet messages into bot logs.
+            # Metadata only. Never copy arbitrary wallet responses to the bot.
             db.execute(
                 "INSERT INTO polygun_responses(request_id,kind,body) VALUES(?,?, '')",
                 (request, cmd),
             )
             if url:
                 db.execute("INSERT INTO markets(url,raw_text) VALUES(?, '')", (url,))
-            if request:
-                db.execute(
-                    "UPDATE requests SET state='received' WHERE id=? AND state='in_progress'",
-                    (request,),
-                )
-            db.commit()
-            return (
-                "Messaggio ricevuto. Verifica il contenuto nella chat privata PolyGun."
-            )

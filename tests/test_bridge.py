@@ -172,9 +172,16 @@ def test_consult(router, failure):
     accept(router)
     client = MagicMock()
     conv = client.conversation.return_value.__aenter__.return_value
-    conv.send_message = AsyncMock()
+    conv.send_message = AsyncMock(return_value=NS(id=2))
     conv.get_response = AsyncMock(
-        return_value=NS(sender_id=7, out=False, raw_text="synthetic")
+        return_value=NS(
+            sender_id=7,
+            chat_id=7,
+            id=3,
+            reply_to_msg_id=2,
+            out=False,
+            raw_text="synthetic",
+        )
     )
     if failure:
         conv.get_response.side_effect = TimeoutError
@@ -232,20 +239,34 @@ def test_system(router):
 
 
 @pytest.mark.parametrize("mismatch", [False, True])
-def test_menu(router, mismatch):
+def test_menu(router, mismatch, monkeypatch):
+    from polygun_bridge.polygun import navigation
+
+    monkeypatch.setattr(
+        navigation,
+        "VERIFIED",
+        {(7, "balance", b"offline1"): lambda reply: reply.raw_text == "synthetic"},
+    )
     client = MagicMock()
     buttons = [
-        NS(data=b"test", text=t, click=AsyncMock())
-        for t in ("Portfolio", "Wallet", "Limit Orders", "Search Markets")
+        NS(data=f"offline{i}".encode(), text=t, click=AsyncMock(), button=NS())
+        for i, t in enumerate(("Portfolio", "Wallet", "Limit Orders", "Search Markets"))
     ]
     if mismatch:
-        buttons.pop()
+        buttons[1].data = b"changed"
     client.get_messages = AsyncMock(
-        return_value=[NS(out=False, sender_id=7, buttons=[buttons], id=2)]
+        return_value=[NS(out=False, sender_id=7, chat_id=7, buttons=[buttons], id=2)]
     )
     conv = client.conversation.return_value.__aenter__.return_value
     conv.get_response = AsyncMock(
-        return_value=NS(out=False, sender_id=7, raw_text="synthetic")
+        return_value=NS(
+            out=False,
+            sender_id=7,
+            chat_id=7,
+            id=3,
+            reply_to_msg_id=2,
+            raw_text="synthetic",
+        )
     )
     reader = Reader(client, NS(id=7), router.service)
     if mismatch:

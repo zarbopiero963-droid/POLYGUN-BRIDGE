@@ -29,7 +29,7 @@ Dopo il collaudo concordato impostare POLYGUN_ENABLE_NETWORK=1 nel file protetto
 - /sources add ID tipo nome usa ID numerico con segno e nome iniziale senza spazi. Tipi public_group, private_group, public_channel, private_channel, private_chat, bot, saved_messages. Usare /sources rename ID nome, /sources format ID json, /sources off ID, /sources on ID. /sources remove ID revoca logicamente mantenendo lo storico. Usare on per ripristinare.
 - /settings min_disk_mb 512 e /settings min_ram_mb 128 configurano soglie in MiB. /notify elenca le preferenze, /notify duplicate off disabilita un evento.
 - /resume avvia la ricezione, /pause la sospende. /stop e /emergency bloccano localmente. Controllare i pendenti, poi /clear mantiene la pausa fino a /resume. Nessuna cancellazione esterna. Un invio già avvenuto non è revocabile.
-- /history elenca gli ID, /stats i conteggi e /logs i codici. /markets ID consulta un elemento in coda, /markets URL un link diretto. /markets, /balance, /portfolio e /orders richiedono la dashboard PolyGun già visibile. Leggere i risultati nella chat originale. In caso di timeout verificare manualmente prima di ogni nuova consultazione.
+- /history elenca gli ID, /stats i conteggi e /logs i codici. /markets ID consulta un elemento in coda, /markets URL un link diretto. /markets, /balance, /portfolio e /orders riconoscono la dashboard ma non eseguono clic in assenza di callback verificati. Usare manualmente la chat PolyGun. Se manca il riferimento diretto nella risposta a un URL, la richiesta in coda viene sospesa. Leggere i risultati nella chat originale. In caso di timeout verificare manualmente prima di ogni nuova consultazione.
 
 ## Manutenzione locale come root
 
