@@ -113,3 +113,11 @@ Un riferimento diretto valido prova solo la correlazione Telegram. Senza una map
 3. Aprire personalmente nel provider la schermata informativa. Non aprire pagine di esportazione o prelievo.
 4. Usare /inline oppure /inline 2 per consultare le pagine locali. I pulsanti locali non modificano la schermata del provider. Le coordinate sono tastiera.riga.colonna.
 5. Richiedere la lettura del dato visibile. Se non riconosciuto, il risultato resta incerto. Nessuna procedura gestionale consente di autorizzare callback o di inviare dati ai campi di input.
+
+### Chiave del catalogo
+
+Il primo utilizzo del catalogo crea automaticamente `catalog.key` nella directory privata del database. Nell'installazione standard il percorso è `/var/lib/polygun-bridge/catalog.key`, proprietario polygun, file 0600 e directory 0700. Ogni directory dati rappresenta un'installazione. Il servizio rifiuta file non privati, collegamenti o chiavi di lunghezza errata. Se la chiave è danneggiata, fermare il servizio e recuperarla dalla copia sicura.
+
+Il backup SQLite e quello della configurazione escludono la chiave. Custodirne una copia separata e protetta. Per mantenere la continuità su un altro host ripristinarla prima di avviare il servizio. In sua assenza viene generata una nuova chiave. Lo storico resta disponibile e la prima osservazione di ogni messaggio genera una nuova revisione. La chiave degli archivi ha uno scopo diverso e non va riutilizzata.
+
+All'apertura di un database v5 precedente e durante backup e ripristino vengono ritirati gli identificativi non protetti, le relative etichette, impronte e firme delle schermate. Restano revisioni, coordinate e relazioni. La bonifica non modifica le copie già prodotte o eventuali residui su disco. Conservare i vecchi archivi in ambiente protetto secondo la politica di conservazione.

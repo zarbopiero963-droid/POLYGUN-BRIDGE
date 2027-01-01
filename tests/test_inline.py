@@ -476,3 +476,192 @@ def test_observation_paused(reg):
     reg.service.pause(1)
     reg.observe(screen([[control("Next")]]))
     assert not reg.db.execute("SELECT 1 FROM screens").fetchone()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "OTP 3245",
+        "123 456",
+        "🔐 １２３４５６",
+        "api_hash=short",
+        "password:x",
+        "token%253Dshort",
+        "a" * 32,
+        "seed phrase",
+        " ".join(["word"] * 12),
+        "https://example.org/?code=x",
+        "https://user:pass@example.org",
+        "pin:92",
+        "key=private",
+        "01-23-45",
+        "login:x",
+    ],
+)
+def test_private_values_leave_no_content_tag(reg, value):
+    # Same position and type with different secrets must give the same structure.
+    for text, payload in [(value, b"one"), ("OTP", b"two"), ("Wallet", value.encode())]:
+        reg.observe(screen([[control(text, payload)]]))
+    rows = reg.db.execute(
+        "SELECT label,fingerprint,classification FROM controls"
+    ).fetchall()
+    assert [tuple(row) for row in rows] == [(None, None, "permanent")]
+    assert reg.db.execute("SELECT count(*) FROM screens").fetchone()[0] == 1
+
+
+def test_private_url_and_query(reg):
+    query = control("Wallet", None)
+    query.inline_query = "token=x"
+    reg.observe(
+        screen([[query, control("Wallet", None, "https://example.org/?otp=xx")]])
+    )
+    assert (
+        reg.db.execute(
+            "SELECT count(*) FROM controls WHERE classification='permanent' AND fingerprint IS NULL"
+        ).fetchone()[0]
+        == 2
+    )
+
+
+def test_tag_survives_restart(reg, tmp_path):
+    from polygun_bridge.providers.screens import Catalog
+
+    item = control("x", b"a")
+    msg = screen([[item]])
+    reg.observe(msg)
+    key = tmp_path / "catalog.key"
+    assert key.stat().st_mode & 0o777 == 0o600 and key.stat().st_size == 32
+    db = Database(reg.db.path)
+    try:
+        cat = Catalog(
+            db, ("polygun", "1"), reg.slots["polygun"].adapter.manifest, RULES
+        )
+        assert cat.observe(msg) == 1
+        item.text = "y"
+        assert cat.observe(msg) == 2
+        item.data = b"b"
+        assert cat.observe(msg) == 3
+        rows = db.execute(
+            "SELECT uid,label,fingerprint,change_kind FROM controls ORDER BY screen"
+        ).fetchall()
+        assert [r[3] for r in rows] == ["added", "modified", "modified"]
+        assert rows[0][2] == rows[1][2] != rows[2][2]
+        assert all(
+            r[1] is None and r[0].startswith("h1:") and r[2].startswith("h1:")
+            for r in rows
+        )
+        assert sha256(b"a").hexdigest() not in "".join(db._conn.iterdump())
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize(
+    "fault", ["permissions", "symlink", "hardlink", "short", "directory"]
+)
+def test_invalid_catalog_key(reg, tmp_path, fault):
+    from polygun_bridge.security.observations import observation_key
+
+    key = tmp_path / "catalog.key"
+    original = key.read_bytes()
+    if fault == "permissions":
+        key.chmod(0o644)
+    elif fault == "symlink":
+        key.symlink_to(key.rename(tmp_path / "other"))
+    elif fault == "hardlink":
+        (tmp_path / "alias").hardlink_to(key)
+    elif fault == "short":
+        key.write_bytes(b"x")
+    else:
+        tmp_path.chmod(0o755)
+    with pytest.raises(PermissionError):
+        observation_key(tmp_path, ("polygun", "1", "4"))
+    assert key.read_bytes() == (b"x" if fault == "short" else original)
+
+
+def test_scoped_tags_not_authority(reg, monkeypatch):
+    from polygun_bridge.providers.screens import Catalog
+
+    item = control("Wallet", b"a")
+    adapter = reg.slots["polygun"].adapter
+    reg.observe(screen([[item]]))
+    tag = reg.db.execute("SELECT fingerprint FROM controls").fetchone()[0]
+    assert tag == adapter.catalog._target(item.data)
+    for scope in (("other", "1"), ("polygun", "2")):
+        assert Catalog(reg.db, scope, adapter.manifest, RULES)._target(item.data) != tag
+    args = ("polygun", 7, "4", "dashboard", "balance")
+    monkeypatch.setattr(inline, "_REVIEWED", {(*args, "Wallet", tag)})
+    assert not inline.authorized(*args, item, RULES)
+    assert inline.describe(item, RULES)[2] is None
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_snapshot_separate_key(reg, tmp_path, same_key):
+    from polygun_bridge.cli import main
+    from polygun_bridge.providers.screens import Catalog
+    from polygun_bridge.security.archive import backup, cipher, restore
+
+    msg = screen([[control("x", b"a")]])
+    reg.observe(msg)
+    key = tmp_path / "archive.key"
+    out = tmp_path / "sealed"
+    main(["keygen", str(key)])
+    backup(reg.db.path, out, key)
+    secret = (tmp_path / "catalog.key").read_bytes()
+    assert secret not in cipher(key).decrypt(out.read_bytes())
+    folder = tmp_path / "recovery"
+    folder.mkdir(mode=0o700)
+    restore(out, folder / "db", key)
+    assert not (folder / "catalog.key").exists()
+    if same_key:
+        (folder / "catalog.key").touch(mode=0o600)
+        (folder / "catalog.key").write_bytes(secret)
+    db = Database(folder / "db")
+    try:
+        cat = Catalog(
+            db, ("polygun", "1"), reg.slots["polygun"].adapter.manifest, RULES
+        )
+        assert cat.observe(msg) == (1 if same_key else 2)
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("route", ["open", "backup", "restore"])
+def test_retire_old_catalog(reg, tmp_path, route):
+    from polygun_bridge.cli import main
+    from polygun_bridge.security.archive import backup, cipher, restore
+
+    reg.observe(screen([[control("Wallet")]]))
+    db = reg.db
+    old = sha256(b"old").hexdigest()
+    with db._conn:
+        db.execute("UPDATE screens SET layout=?", (old,))
+        db.execute(
+            "UPDATE controls SET uid=?,fingerprint=?,label='old label'", (old, old)
+        )
+    path = db.path
+    if route != "open":
+        key = tmp_path / "archive.key"
+        main(["keygen", str(key)])
+        out = tmp_path / "sealed"
+        if route == "backup":
+            backup(path, out, key)
+            assert old.encode() not in cipher(key).decrypt(out.read_bytes())
+        else:
+            out.touch(mode=0o600)
+            out.write_bytes(cipher(key).encrypt(b"PGB1" + db._conn.serialize()))
+        path = tmp_path / "new"
+        restore(out, path, key)
+        assert old.encode() not in path.read_bytes()
+    reopened = Database(path)
+    try:
+        row = reopened.execute(
+            "SELECT layout,uid,label,fingerprint FROM screens JOIN controls ON screens.id=controls.screen"
+        ).fetchone()
+        assert (
+            row[0] == "retired"
+            and row[1].startswith("retired:")
+            and row[2:] == (None, None)
+        )
+    finally:
+        reopened.close()

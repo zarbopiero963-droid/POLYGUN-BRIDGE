@@ -11,6 +11,7 @@ from polygun_bridge import __version__
 from .v3 import SQL as V3
 from .v4 import SQL as V4
 from .v5 import SQL as V5
+from .v5 import retire_unkeyed
 
 SCHEMA_VERSION = 5
 
@@ -196,6 +197,7 @@ class Database:
                     (2,),
                 )
         migrate_providers(self._conn, row["v"] or 2)
+        retire_unkeyed(self._conn)
         self.execute(
             "UPDATE service_state SET version=? WHERE id=1 AND version<>?",
             (__version__, __version__),

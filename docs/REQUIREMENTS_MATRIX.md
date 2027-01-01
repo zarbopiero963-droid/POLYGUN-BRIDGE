@@ -738,3 +738,5 @@ I03 | 7,14 | Storico, coordinate, associazioni | database/v5.py, providers/scree
 I04 | 7,10 | Paginazione privata e viste dinamiche | management_bot/aiogram_bind.py | test_local_pagination, test_extra_read_view | sost. #12 | collegata | dispatcher locale | navigazione provider bloccata senza vincoli | B
 I05 | 13 | Riattivazione e attesa per peer | providers/registry.py | test_reconnect, test_flood_reopen | sost. #12 | collegata | sintetica | trasporto comune | B/E
 I06 | 21,22 | Aggiornamento schema e ripristino | database/store.py, security/archive.py | test_upgrade_v4, test_catalog_restore | sost. #12 | implementato | SQLite locale | systemd reale | E
+I07 | 7,15 | Impronte HMAC separate dalle autorizzazioni | security/observations.py, security/inline.py, providers/screens.py | test_scoped_tags_not_authority, test_private_values_leave_no_content_tag | #24 | collegata | sintetica | filtro euristico | C
+I08 | 14,21 | Persistenza chiave e ritiro impronte precedenti | database/v5.py, security/archive.py | test_tag_survives_restart, test_snapshot_separate_key, test_retire_old_catalog | #24 | collegata | SQLite locale | chiave custodita separatamente | E

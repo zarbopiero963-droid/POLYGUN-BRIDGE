@@ -98,7 +98,24 @@ def plain(text):
     )
 
 
-def describe(button, rules):
+def _restricted(value):
+    value = unicodedata.normalize("NFKC", unquote(unquote(value)))
+    value = "".join(c for c in value if unicodedata.category(c) != "Cf")
+    return (
+        prohibited(value)
+        or sensitive(value)
+        or bool(
+            re.search(
+                r"(?i)(?:otp|key[=:]|pin\b|password|passcode|passwd|token|secret|api[ _-]?(?:hash|key)|"
+                r"auth(?:orization)?\b|session|bearer|login|codice|verification|"
+                r"\bcode\b|[a-f0-9]{32,}|\d(?:[ ._-]*\d){3,}|://[^/\s]+@)",
+                value,
+            )
+        )
+    )
+
+
+def describe(button, rules, *, fingerprint=None):
     label = button.text or ""
     data = getattr(button, "data", None)
     url = getattr(button, "url", None)
@@ -135,16 +152,9 @@ def describe(button, rules):
         "InlineButtonTypeWebView",
     ):
         category = Category.DENY
-    restricted = (
-        sensitive(label)
-        or prohibited(label)
-        or bool(re.fullmatch(r"[0-9 -]{4,10}", label))
-    )
     if (
-        restricted
-        or prohibited(decoded)
-        or sensitive(unquote(decoded))
-        or re.fullmatch(r"[0-9 -]{4,10}", decoded)
+        _restricted(label)
+        or _restricted(decoded)
         or getattr(inner, "requires_password", False)
     ):
         category = Category.DENY
@@ -154,10 +164,10 @@ def describe(button, rules):
         category = Category.DENY
     if category == Category.DENY or plain(label) not in rules:
         label = None
-    fingerprint = (
-        sha256(target).hexdigest() if target and category != Category.DENY else None
-    )
-    return label, kind, fingerprint, category
+    token = None
+    if fingerprint and target and category != Category.DENY:
+        token = fingerprint(target)
+    return label, kind, token, category
 
 
 # Only code-reviewed bindings belong here. Never populate them from observations,
@@ -166,7 +176,9 @@ _REVIEWED = frozenset()
 
 
 def authorized(provider, peer, version, menu, action, button, rules):
-    label, kind, digest, category = describe(button, rules)
+    label, kind, digest, category = describe(
+        button, rules, fingerprint=lambda data: sha256(data).hexdigest()
+    )
     return bool(
         kind == "callback"
         and digest

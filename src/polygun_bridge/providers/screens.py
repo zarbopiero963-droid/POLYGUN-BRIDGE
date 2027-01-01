@@ -1,14 +1,9 @@
 """Passive, versioned keyboard observations. No Telegram client or click path."""
 
-import json
 from datetime import datetime
-from hashlib import sha256
 
 from ..security.inline import Category, describe, plain
-
-
-def digest(value):
-    return sha256(json.dumps(value, ensure_ascii=False).encode()).hexdigest()
+from ..security.observations import observation_key, tag
 
 
 class Catalog:
@@ -17,6 +12,10 @@ class Catalog:
         self.scope = scope
         self.manifest = manifest
         self.rules = rules
+        self._key = observation_key(db.path.parent, (*scope, manifest.mapping))
+
+    def _target(self, data):
+        return tag(self._key, b"target", data)
 
     def menu(self, screen):
         row = self.db.execute(
@@ -46,13 +45,19 @@ class Catalog:
         for k, keyboard in enumerate(keyboards):
             for r, row in enumerate(keyboard):
                 for c, button in enumerate(row):
-                    label, kind, fp, category = describe(button, self.rules)
+                    label, kind, fp, category = describe(
+                        button, self.rules, fingerprint=self._target
+                    )
                     if label:
                         labels.add(plain(label))
                     pos = (k, r, c)
                     # Unknown labels participate in change detection only.
                     identity = button.text if category != Category.DENY else None
-                    uid = digest((*params, *pos, identity, kind, fp, category))
+                    uid = tag(
+                        self._key,
+                        b"control",
+                        (*params, *pos, identity, kind, fp, category),
+                    )
                     controls[pos] = (uid, label, kind, fp, category)
         matches = [
             name
@@ -82,7 +87,11 @@ class Catalog:
             if isinstance(stamp, datetime) and stamp.tzinfo
             else None
         )
-        layout = digest((self.manifest.mapping, menu, shape, list(controls.items())))
+        layout = tag(
+            self._key,
+            b"layout",
+            (self.manifest.mapping, menu, shape, list(controls.items())),
+        )
         with self.db._conn:
             self.db.execute("BEGIN IMMEDIATE")
             old = self.db.execute(
@@ -143,7 +152,9 @@ class Catalog:
     def associate(self, screen, button, response):
         if not screen or not response or screen == response:
             return
-        label, kind, fp, category = describe(button, self.rules)
+        label, kind, fp, category = describe(
+            button, self.rules, fingerprint=self._target
+        )
         if (
             not fp
             or kind != "callback"

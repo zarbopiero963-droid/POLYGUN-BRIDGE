@@ -35,3 +35,9 @@ Telethon consegna nuovi messaggi e modifiche al registro. Il registro controlla 
 La v5 segue la v4 ufficiale con retry_of, che resta invariata. Un database sperimentale della vecchia #12 con numero v4 incompatibile viene rifiutato. Conservare la copia originale. La riconnessione dopo FloodWait o timeout riguarda la connessione del provider e non ripete la consultazione. Restano valide le condizioni di /retry.
 
 Le associazioni tra controlli e risposte richiedono un abbinamento univoco nella stessa mappatura. La navigazione richiede sia i byte verificati con validatore di risposta sia il consenso nel registro di codice per provider, peer, versione, menu, azione, testo e impronta. Entrambi i registri di produzione sono vuoti. Prelievi, trasferimenti e chiavi sono esclusi. Nessuno sblocco dal gestionale.
+
+### Separazione delle impronte
+
+La chiave casuale locale di 32 byte genera tramite HMAC-SHA-256 una chiave per provider, account e versione della mappatura. I tag h1 usano domini distinti per destinazione, controllo e struttura della schermata. Le etichette sconosciute non sospette contribuiscono solo al tag del controllo. Gli indicatori di credenziali, codici numerici e frasi di recupero vengono filtrati prima del calcolo. Variazioni del solo segreto escluso non generano revisioni. Un segreto privo di indicatori può risultare indistinguibile da un normale testo breve. Le euristiche non offrono una garanzia assoluta.
+
+La verifica dei callback usa un registro separato, vuoto in produzione. Il digest di autorizzazione si calcola in memoria e non è il tag del catalogo. Conoscere il database, o anche la chiave del catalogo, non concede diritti di navigazione. Proteggere separatamente chiave e database perché il possesso di entrambi consente confronti su valori prevedibili.
