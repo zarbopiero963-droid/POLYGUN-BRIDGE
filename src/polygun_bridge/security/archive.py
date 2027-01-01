@@ -8,18 +8,11 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 
 from ..database.store import SCHEMA_VERSION
-from .access import secret_file_mode
+from .access import read_private
 
 
 def cipher(key):
-    key = Path(key)
-    if (
-        key.is_symlink()
-        or not key.is_file()
-        or not secret_file_mode(key.stat().st_mode)
-    ):
-        raise PermissionError
-    return Fernet(key.read_bytes().strip())
+    return Fernet(read_private(key).strip())
 
 
 def backup(source, target, key):
@@ -46,7 +39,7 @@ def restore(source, target, key, replace=False):
         Path(str(target) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
     ):
         raise PermissionError
-    raw = cipher(key).decrypt(Path(source).read_bytes())
+    raw = cipher(key).decrypt(read_private(source))
     if not raw.startswith(b"PGB1"):
         raise ValueError
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -87,11 +80,8 @@ def restore(source, target, key, replace=False):
 
 def config_snapshot(source, target, key, *, restore_config=False):
     """Separate authenticated format for the root-owned environment file."""
-    source = Path(source)
-    if source.is_symlink() or not secret_file_mode(source.stat().st_mode):
-        raise PermissionError
     f = cipher(key)
-    data = source.read_bytes()
+    data = read_private(source)
     if restore_config:
         raw = f.decrypt(data)
         if not raw.startswith(b"ENV1"):
