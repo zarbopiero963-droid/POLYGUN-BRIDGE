@@ -3,28 +3,19 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
+from typing import Protocol
 
 from polygun_bridge.queue.intake import Intake
-from typing import Protocol
+from polygun_bridge.security.access import assert_session_private
 from polygun_bridge.telegram.receiver import Incoming
+
+__all__ = ["Receiver", "assert_session_private", "drain_into", "network_allowed"]
 
 
 class Receiver(Protocol):
     connected: bool
 
     def drain(self) -> list[Incoming]: ...
-
-
-def assert_session_private(path: str) -> None:
-    file = Path(path)
-    if file.is_symlink() or (file.exists() and not file.is_file()):
-        raise PermissionError("invalid session path")
-    if not file.exists():
-        return
-    mode = file.stat().st_mode & 0o077
-    if mode != 0:
-        raise PermissionError("session file is readable by group or others")
 
 
 def drain_into(receiver: Receiver, intake: Intake) -> list[dict]:

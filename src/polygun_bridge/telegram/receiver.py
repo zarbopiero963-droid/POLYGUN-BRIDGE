@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+
+from ..security.access import assert_session_private
 
 
 @dataclass
@@ -18,4 +21,14 @@ def build_telethon_client(api_id: int, api_hash: str, session_path: str):
         raise ValueError("missing telegram credentials")
     from telethon import TelegramClient
 
-    return TelegramClient(session_path, api_id, api_hash)
+    # Match Telethon SQLiteSession suffix handling before checking permissions.
+    file = str(session_path)
+    if not file.endswith(".session"):
+        file += ".session"
+    assert_session_private(file)
+    try:
+        Path(file).touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        pass
+    assert_session_private(file)
+    return TelegramClient(file, api_id, api_hash)

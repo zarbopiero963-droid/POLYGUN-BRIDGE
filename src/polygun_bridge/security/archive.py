@@ -1,37 +1,116 @@
 """Authenticated local snapshots. Session files are never included."""
 
 import os
+import pwd
 import sqlite3
+import stat
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from ..database.store import SCHEMA_VERSION
-from .access import secret_file_mode
+from ..database.store import SCHEMA_VERSION, create_schema_reference
+from .access import read_private, require_private_file
 
 
 def cipher(key):
-    key = Path(key)
+    return Fernet(read_private(key).strip())
+
+
+_SERVICE_DB = Path("/var/lib/polygun-bridge/bridge.sqlite")
+_SIDECARS = ("-journal", "-wal", "-shm")
+
+
+def _source_owner(source):
+    uid = os.geteuid()
+    if uid == 0 and source == _SERVICE_DB:
+        # The installed root timer holds the key. Only the dedicated service
+        # account is allowed to own the live database at this exact path.
+        try:
+            uid = pwd.getpwnam("polygun").pw_uid
+        except KeyError as exc:
+            raise PermissionError("missing service account") from exc
+        if not uid:
+            raise PermissionError("invalid service account")
+    return uid
+
+
+def _check_paths(source, owner):
+    if source.resolve() != source or ".session" in source.name.casefold():
+        raise PermissionError("unsafe database path")
+    directory = source.parent.lstat()
     if (
-        key.is_symlink()
-        or not key.is_file()
-        or not secret_file_mode(key.stat().st_mode)
+        not stat.S_ISDIR(directory.st_mode)
+        or directory.st_uid != owner
+        or directory.st_mode & 0o7077
     ):
-        raise PermissionError
-    return Fernet(key.read_bytes().strip())
+        raise PermissionError("unsafe database directory")
+    identities = {"directory": (directory.st_dev, directory.st_ino)}
+    for suffix in ("", *_SIDECARS):
+        try:
+            info = Path(str(source) + suffix).lstat()
+        except FileNotFoundError:
+            if suffix:
+                continue
+            raise PermissionError("missing database") from None
+        require_private_file(info, owner=owner)
+        identities[suffix] = (info.st_dev, info.st_ino)
+    return identities
+
+
+def _schema(db):
+    return db.execute(
+        """SELECT type,name,tbl_name,sql FROM sqlite_schema
+           WHERE name NOT IN ('sqlite_stat1','sqlite_stat4')
+           ORDER BY type,name"""
+    ).fetchall()
+
+
+def _validate_bridge(db):
+    # Reject foreign tables even if someone ran init-db on a Telethon session.
+    with closing(sqlite3.connect(":memory:")) as reference:
+        create_schema_reference(reference)
+        if _schema(db) != _schema(reference):
+            raise ValueError("unexpected bridge schema")
+    versions = db.execute(
+        "SELECT version FROM schema_migrations ORDER BY version"
+    ).fetchall()
+    if versions != [(i,) for i in range(1, SCHEMA_VERSION + 1)]:
+        raise ValueError("invalid bridge migration history")
+    if db.execute("SELECT id FROM service_state").fetchall() != [(1,)]:
+        raise ValueError("missing bridge state")
+    if (
+        db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
+        or db.execute("PRAGMA foreign_key_check").fetchone()
+    ):
+        raise ValueError("inconsistent bridge database")
 
 
 def backup(source, target, key):
-    source = Path(source)
-    if source.is_symlink() or not source.is_file():
-        raise PermissionError
-    with sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True) as db:
+    source = Path(source).absolute()
+    owner = _source_owner(source)
+    before = _check_paths(source, owner)
+    f = cipher(key)
+    with (
+        closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as db,
+        closing(sqlite3.connect(":memory:")) as snapshot,
+    ):
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
-        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-            raise ValueError
-        data = cipher(key).encrypt(b"PGB1" + db.serialize())
-    db.close()
+        _validate_bridge(db)
+        if _check_paths(source, owner) != before:
+            raise PermissionError("database files changed")
+        db.backup(snapshot)
+        if _check_paths(source, owner) != before:
+            raise PermissionError("database files changed")
+        # Never archive raw sidecars, freelist pages or a WAL-dependent image.
+        snapshot.execute("PRAGMA trusted_schema=OFF")
+        snapshot.execute("PRAGMA temp_store=MEMORY")
+        snapshot.execute("VACUUM")
+        _validate_bridge(snapshot)
+        data = f.encrypt(b"PGB1" + snapshot.serialize())
     with os.fdopen(
         os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb"
     ) as out:
@@ -46,7 +125,7 @@ def restore(source, target, key, replace=False):
         Path(str(target) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
     ):
         raise PermissionError
-    raw = cipher(key).decrypt(Path(source).read_bytes())
+    raw = cipher(key).decrypt(read_private(source))
     if not raw.startswith(b"PGB1"):
         raise ValueError
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
@@ -87,11 +166,12 @@ def restore(source, target, key, replace=False):
 
 def config_snapshot(source, target, key, *, restore_config=False):
     """Separate authenticated format for the root-owned environment file."""
-    source = Path(source)
-    if source.is_symlink() or not secret_file_mode(source.stat().st_mode):
-        raise PermissionError
     f = cipher(key)
-    data = source.read_bytes()
+    data = read_private(source)
+    if not restore_config and (
+        ".session" in Path(source).name.casefold() or b"\0" in data
+    ):
+        raise ValueError("configuration must be a text file, not a SQLite session")
     if restore_config:
         raw = f.decrypt(data)
         if not raw.startswith(b"ENV1"):
