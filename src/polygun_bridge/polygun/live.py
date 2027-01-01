@@ -7,17 +7,26 @@ from telethon.errors import FloodWaitError
 
 from polygun_bridge.parsers.messages import valid_market
 
+from ..core.consultation import guard
 from .catalog import MenuMismatch
 from .navigation import direct_reply, navigate
 
 
 class Reader:
-    def __init__(self, client, peer, service):
+    def __init__(self, client, peer, service, *, managed=False):
+        self.managed = managed
         self.client, self.peer, self.service = client, peer, service
         self.lock = asyncio.Lock()
-        self.until = float(service.db.get_setting("reader_until", "0"))
+        self.wait_key = f"reader_until/polygun/{service.owner_id}"
+        self.until = float(
+            service.db.get_setting(
+                self.wait_key, service.db.get_setting("reader_until", "0")
+            )
+        )
 
     def check(self):
+        if self.managed:
+            guard.get()()
         state = self.service.status()
         if (
             not state["running"]
@@ -40,7 +49,7 @@ class Reader:
                     return await self.read(command)
             except FloodWaitError as exc:
                 self.until = time.time() + exc.seconds
-                self.service.db.set_setting("reader_until", str(self.until))
+                self.service.db.set_setting(self.wait_key, str(self.until))
                 raise MenuMismatch from None
 
     async def read(self, command):
@@ -50,7 +59,7 @@ class Reader:
         url = None
         if cmd == "/markets" and args:
             (url,) = args
-            if url.isdecimal():
+            if url.isdecimal() and not self.managed:
                 request = int(url)
                 row = db.execute(
                     """SELECT json_extract(e.payload_json,'$.url'),m.received_at FROM requests r
@@ -101,6 +110,8 @@ class Reader:
         return "Messaggio ricevuto. Verifica il contenuto nella chat privata PolyGun."
 
     def _record(self, request, cmd, url):
+        if self.managed:
+            return  # The registry owns provider-scoped receipts.
         db = self.service.db
         with db._conn:
             if request:

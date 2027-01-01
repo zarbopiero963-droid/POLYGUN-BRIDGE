@@ -873,3 +873,16 @@ Le funzionalità descritte rappresentano obiettivi progettuali fino al completam
 POLYGUN-BRIDGE
 
 Private. Independent. Self-hosted. Telegram-native. 
+
+## Estensione universale multiprovider
+
+Le 30 sezioni precedenti restano il riferimento funzionale. POLYGUN-BRIDGE supporta adattatori informativi indipendenti. PolyGun è il primo provider parzialmente integrato. PolyCopy resta in valutazione, senza connessione o comandi. La rete è disabilitata per impostazione predefinita. Il titolare mantiene il controllo esclusivo dei fondi.
+
+- [Architettura e isolamento](docs/UNIVERSAL_ARCHITECTURE.md)
+- [Contratti di normalizzazione](docs/UNIVERSAL_MAPPING.md)
+- [Interfaccia degli adattatori](docs/PROVIDER_INTERFACE.md)
+- [Capacità e prove disponibili](docs/PROVIDER_CAPABILITIES.md)
+- [Procedura di integrazione](docs/PROVIDER_INTEGRATION_GUIDE.md)
+- [Matrice dei requisiti](docs/REQUIREMENTS_MATRIX.md) e [roadmap](docs/ROADMAP.md)
+
+Il nuovo schema SQLite è la versione 3. Prima della migrazione creare un archivio cifrato verificato. Il funzionamento H24 e la compatibilità con le schermate reali restano da collaudare.

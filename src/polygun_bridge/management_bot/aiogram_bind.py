@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from aiogram import Bot, Dispatcher
 from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 
-from ..polygun.navigation import UnverifiedButton
+from ..providers.base import UnverifiedButton
 from ..security.access import AccessDenied, assert_owner
 from .commands import COMMANDS, INFO, MENU
 
@@ -35,11 +35,18 @@ def private_owner(message, owner):
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
-    buttons = [KeyboardButton(text=k) for k in MENU]
-    menu = ReplyKeyboardMarkup(
-        keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
-        resize_keyboard=True,
-    )
+
+    def keyboard():
+        available = reader.actions(buttons=True) if reader else set()
+        buttons = [
+            KeyboardButton(text=k)
+            for k, v in MENU.items()
+            if v not in INFO or v in available
+        ]
+        return ReplyKeyboardMarkup(
+            keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
+            resize_keyboard=True,
+        )
 
     @dispatcher.message()
     async def on_command(message):
@@ -53,26 +60,45 @@ def build_dispatcher(router, token, reader=None):
         ):
             return
         event = None
+        if (
+            reader
+            and text.strip() == "/markets"
+            and "/markets" in reader.actions() - reader.actions(buttons=True)
+        ):
+            await message.answer(
+                "Usa /markets ID oppure /markets URL", reply_markup=keyboard()
+            )
+            return
         if text.split()[:1] and text.split()[0] in INFO:
             try:
                 result = await reader.consult(actor, text)
                 event = "polygun_reply"
             except UnverifiedButton:
-                result = "Pulsante non verificato. Nessun clic eseguito. Consulta PolyGun direttamente."
+                result = "Pulsante non verificato. Nessun clic eseguito. Consulta il provider direttamente."
             except TimeoutError:
                 event = "timeout"
-                result = "Tempo scaduto. Verifica la chat PolyGun."
+                result = "Tempo scaduto. Verifica la chat del provider."
             except Exception:  # noqa: BLE001 - never disclose adapter errors in chat
-                result = "Consultazione non confermata. Controlla la chat PolyGun."
+                result = "Consultazione non confermata. Controlla la chat del provider."
         else:
             result = router.handle(actor, text)
+            parts = text.split()
+            if (
+                reader
+                and parts[:2] == ["/providers", "on"]
+                and len(parts) == 3
+                and parts[2] in reader.slots
+                and result.startswith("/providers")
+            ):
+                await reader.connect(parts[2])
+                result = reader.control(actor, [])
             if text in ("/stop", "/emergency"):
                 event = "emergency_stop"
             elif text == "/restart":
                 event = "restart"
         if event and getattr(router, "notify", None):
             await router.notify(event)
-        await message.answer(result[:4000], reply_markup=menu)
+        await message.answer(result[:4000], reply_markup=keyboard())
         if router.restart:
             await dispatcher.stop_polling()
 

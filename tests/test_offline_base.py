@@ -197,6 +197,7 @@ def test_fee_precision(price, buy, expected):
 
 def test_release_failure_recovers_previous_db(db, tmp_path):
     from cryptography.fernet import Fernet
+
     from polygun_bridge.core.updates import apply_with_rollback
 
     old, new = tmp_path / "old", tmp_path / "new"
@@ -232,11 +233,17 @@ def test_v1_migration_preserves_sources(tmp_path):
     from polygun_bridge.database.store import SCHEMA_VERSION
 
     path = tmp_path / "v1.sqlite"
-    db = Database(path)
-    SourceRegistry(db).add("-55", "public_group", "example")
-    db.execute("DELETE FROM schema_migrations WHERE version>1")
-    db.execute("DROP INDEX duplicate_content")
-    db.execute("DROP INDEX pending_requests")
+    import sqlite3
+
+    from polygun_bridge.database.store import _SCHEMA
+
+    db = sqlite3.connect(path)
+    db.executescript(_SCHEMA)
+    db.execute("INSERT INTO schema_migrations(version) VALUES(1)")
+    db.execute("INSERT INTO service_state(id,version) VALUES(1,'old')")
+    db.execute(
+        "INSERT INTO sources(telegram_id,kind,name) VALUES('-55','public_group','example')"
+    )
     db.commit()
     db.close()
     migrated = Database(path)

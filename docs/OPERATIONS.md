@@ -54,3 +54,13 @@ Il comando precedente `sh scripts/update.sh DATA_DIR BACKUP_DIR` rimane disponib
 ## Disinstallazione conservativa
 
 Eseguire un backup prima di procedere. Come root eseguire `sh scripts/uninstall.sh --keep-data` dal checkout. Le unità vengono arrestate e rimosse e la directory delle release viene spostata sotto /opt in una directory privata. Sono conservati utente, chiave, configurazione, sessione, archivi e dati. Revocare personalmente la sessione Telegram se il servizio viene dismesso.
+
+## Gestione universale, schema 3
+
+Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
+
+Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Le voci Backup e ripristino e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.
+
+Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Se il provider è offline dopo un timeout usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
+
+L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v3 in pausa. Per ritornare alla versione precedente utilizzare la copia v2 con il software v2.
