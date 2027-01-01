@@ -6,10 +6,12 @@ from pathlib import Path
 from polygun_bridge.mapping import READ_KINDS
 from polygun_bridge.monitoring.host import snapshot
 from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
+from polygun_bridge.providers.history import browse
 from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {
+    "Schermate": "/menus",
     "Catalogo inline": "/inline",
     "Provider": "/providers",
     "Capacità": "/capabilities",
@@ -35,6 +37,8 @@ MENU = {
 }
 INFO = frozenset(READ_KINDS)
 COMMANDS = tuple(MENU.values()) + (
+    "/screen",
+    "/changes",
     "/start",
     "/help",
     "/logs",
@@ -67,6 +71,11 @@ class ManagementRouter:
                 return " ".join(
                     cmd
                     for cmd in COMMANDS
+                    + (
+                        tuple(sorted(self.registry.actions() - set(COMMANDS)))
+                        if self.registry
+                        else ()
+                    )
                     if cmd not in INFO
                     or (self.registry and cmd in self.registry.actions())
                 )
@@ -79,19 +88,11 @@ class ManagementRouter:
                 ):
                     raise ValueError
                 return self.registry.catalog_page(actor, int(args[0]) if args else 1)
-            if cmd == "/capabilities":
-                if (
-                    not self.registry
-                    or self.registry.selected not in self.registry.slots
-                ):
-                    return "Nessun provider selezionato"
-                m = self.registry.slots[self.registry.selected].adapter.manifest
-                return "\n".join(
-                    [m.name]
-                    + [
-                        f"{key} — {cap.state.value} ({', '.join(e.value for e in cap.evidence)})"
-                        for key, cap in m.capabilities.items()
-                    ]
+            if cmd in ("/menus", "/screen", "/changes", "/capabilities"):
+                return (
+                    browse(self.registry, cmd, args)
+                    if self.registry
+                    else "Nessun provider"
                 )
             if cmd in ("/providers", "/connections"):
                 if not self.registry:

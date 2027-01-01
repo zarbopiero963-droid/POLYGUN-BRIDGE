@@ -194,3 +194,12 @@ async def press(provider, peer, version, menu, action, button, rules):
     if not authorized(provider, peer, version, menu, action, button, rules):
         raise PermissionError("unapproved inline action")
     return await button.click()
+
+
+def input_prompt(message):
+    markup = getattr(message, "reply_markup", None)
+    return bool(
+        getattr(markup, "placeholder", None)
+        or getattr(markup, "force_reply", False)
+        or type(markup).__name__ == "ReplyKeyboardForceReply"
+    )

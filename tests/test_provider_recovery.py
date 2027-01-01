@@ -443,3 +443,86 @@ def test_retry_history_survives_restore(router, tmp_path):
         )
     finally:
         restored.close()
+
+
+@pytest.mark.parametrize("phase", ["connect", "read"])
+def test_restart_backoff_no_replay(router, monkeypatch, phase):
+    import time
+
+    clock = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    async def simulate():
+        reg = router.registry
+        slot = reg.slots["a"]
+        if phase == "connect":
+            slot.adapter.connect.side_effect = TimeoutError
+            await reg.connect("a")
+            assert slot.adapter.connect.await_count == 3
+        else:
+            await reg.connect("a")
+            slot.adapter.read.side_effect = TimeoutError
+            with pytest.raises(TimeoutError):
+                await reg.consult(1, "/markets 1")
+        deadline = slot.retry_at
+        assert deadline == clock[0] + (30 if phase == "connect" else 5)
+        await reg.shutdown()
+        db = Database(router.db.path)
+        try:
+            app = boot(db, 1)
+            app.service.resume(1)
+            new = Registry(app.service)
+            new.notify = AsyncMock()
+            a, b = Probe("a"), Probe("b")
+            new.register(a)
+            new.register(b)
+            await new.connect("a")
+            await new.connect("b")
+            b.connect.assert_awaited_once()
+            assert "tentativo" in new.control(1, [])
+            a.connect.assert_not_awaited()
+            clock[0] = deadline + 1
+            app.service.pause(1)
+            new.retry_due()
+            assert new.slots["a"].reconnect is None
+            app.service.resume(1)
+            new.retry_due()
+            new.retry_due()
+            await new.slots["a"].reconnect
+            a.connect.assert_awaited_once()
+            a.read.assert_not_awaited()
+            new.notify.assert_awaited_once_with("provider_recovered")
+            assert history(router) == (
+                [(1, "suspended", None)] if phase == "read" else []
+            )
+            await new.shutdown()
+        finally:
+            db.close()
+
+    asyncio.run(simulate())
+
+
+def test_retry_limit_and_identity(router, monkeypatch):
+    import time
+
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    async def simulate():
+        reg = router.registry
+        slot = reg.slots["a"]
+        slot.adapter.connect.side_effect = ConnectionError
+        for delay in (30, 60, 120, 240, 480, 900, 900):
+            await reg.connect("a")
+            assert slot.retry_at == now[0] + delay
+            now[0] = slot.retry_at
+        slot.adapter.connect.side_effect = PermissionError
+        await reg.connect("a")
+        assert slot.denied and not slot.retry_at
+        reg.retry_due()
+        assert slot.reconnect is None
+        await reg.shutdown()
+
+    asyncio.run(simulate())

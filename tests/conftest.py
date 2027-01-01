@@ -36,7 +36,7 @@ def reviewed_read(monkeypatch):
                 "polygun",
                 7,
                 "4",
-                "unclassified",
+                "dashboard" if value == b"Wallet" else "unclassified",
                 "balance",
                 "Wallet",
                 sha256(value).hexdigest(),

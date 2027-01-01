@@ -282,8 +282,8 @@ def test_dashboard_and_changes(reg):
         [
             buttons,
             [
-                control("Markets"),
-                control("Markets"),
+                control("Next"),
+                control("Next"),
                 control("Mercati"),
                 control("未知"),
             ],
@@ -301,8 +301,8 @@ def test_dashboard_and_changes(reg):
     assert db.execute("SELECT count(DISTINCT uid) FROM controls").fetchone()[0] == 20
     msg.edit_date = datetime.now(UTC)
     msg.buttons[1] = [
-        control("Markets", b"modified"),
-        control("Markets"),
+        control("Next", b"modified"),
+        control("Next"),
         control("Portafoglio"),
     ]
     msg.buttons.append([control("new")])
@@ -665,3 +665,268 @@ def test_retire_old_catalog(reg, tmp_path, route):
         )
     finally:
         reopened.close()
+
+
+def test_revision_browser(reg):
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    msg = screen([[control("Next"), control("Mystery")]])
+    reg.observe(msg)
+    msg.reply_markup = NS(force_reply=True)
+    assert reg.observe(msg) is None
+    assert "Nessuna variazione" in router.handle(1, "/changes 2")
+    msg.buttons = [[control("Next", b"other")], [control("Wallet")]]
+    assert reg.observe(msg) == "keyboard_changed"
+    assert reg.observe(msg) is None
+    report = router.handle(1, "/changes 3")
+    for term in ("aggiunto", "rimosso", "destinazione", "/screen 2"):
+        assert term in report
+    assert "Mystery" not in router.handle(1, "/screen 1")
+    assert "/screen 3" in router.handle(1, "Schermate")
+    assert "test sintetico" in router.handle(1, "Capacità")
+    assert "rifiutata" in router.handle(1, "/screen 999")
+    with pytest.raises(PermissionError):
+        router.handle(7, "/screen 1")
+    reg.selected = "other"
+    assert "Wallet" not in router.handle(1, "/screen 3")
+
+
+def test_ambiguous_menu(reg):
+    msg = screen([[control(x) for x in ("Open", "Full", "Closed", "Full")]])
+    assert reg.observe(msg) == "menu_ambiguous"
+    assert reg.db.execute("SELECT menu FROM screens").fetchone()[0] == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    "reason", ["duplicate", "foreign", "wrong_parent", "ok", "denied"]
+)
+def test_scoped_association(reg, reason):
+    catalog = reg.slots["polygun"].adapter.catalog
+    b = control("Withdraw" if reason == "denied" else "Next", b"distinct")
+    msg = screen([[control("Full"), control("Open"), control("Closed"), b]])
+    if reason == "duplicate":
+        msg.buttons[0].append(b)
+    origin = catalog.observe(msg)
+    reply = screen([])
+    reply.id = 12
+    reply.reply_to_msg_id = 10 if reason == "wrong_parent" else 11
+    target = catalog.observe(reply)
+    if reason == "foreign":
+        catalog.scope = ("polygun", "2")
+    assert catalog.associate(origin, b, target) == (reason == "ok")
+    assert not catalog.associate(origin, b, target)
+    assert not catalog.associate(origin, b, origin)
+    b.click.assert_not_awaited()
+
+
+def test_retry_cycle(reg, monkeypatch):
+    slot = reg.slots["polygun"]
+    reg.notify = AsyncMock()
+    slot.connected = False
+    slot.adapter.connect = AsyncMock(
+        side_effect=[ConnectionError, TimeoutError, ConnectionError, None]
+    )
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+
+    async def run():
+        await reg.connect("polygun")
+        assert slot.retry_at > time.time()
+        reg.retry_due()
+        assert slot.reconnect is None
+        slot.retry_at = time.time() - 1
+        reg.retry_due()
+        await slot.reconnect
+        assert slot.connected and not slot.retry_at
+        assert [x.args[0] for x in reg.notify.await_args_list] == [
+            "provider_offline",
+            "provider_recovered",
+        ]
+
+    asyncio.run(run())
+
+
+def test_on_during_flood(reg):
+    from polygun_bridge.polygun.wait import deadline_key
+
+    slot = reg.slots["polygun"]
+    slot.adapter.connect = AsyncMock()
+    reg.db.set_setting(deadline_key(7), str(time.time() + 60))
+
+    async def run():
+        await reg.manage(1, ["off", "polygun"])
+        assert "tentativo" in await reg.manage(1, ["on", "polygun"])
+        slot.adapter.connect.assert_not_awaited()
+        assert not reg.actions()
+
+    asyncio.run(run())
+
+
+def test_local_history_callback(reg, monkeypatch):
+    from datetime import UTC, datetime
+
+    from aiogram.types import CallbackQuery, Chat, Message, Update, User
+
+    from polygun_bridge.management_bot.aiogram_bind import (
+        build_dispatcher,
+        history_links,
+    )
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    msg = screen([[control("Next")]])
+    reg.observe(msg)
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    bot, dp = build_dispatcher(router, "8:offline", reg)
+    answer = AsyncMock()
+    monkeypatch.setattr(CallbackQuery, "answer", AsyncMock())
+    monkeypatch.setattr(Message, "answer", answer)
+    message = Message(
+        message_id=3,
+        date=datetime.now(UTC),
+        chat=Chat(id=1, type="private"),
+        text="page",
+        from_user=User(id=8, is_bot=True, first_name="test"),
+    )
+    data = history_links(router.handle(1, "/menus")).inline_keyboard[0][0].callback_data
+
+    async def run():
+        for user, payload in [(2, data), (1, "history:withdraw:1"), (1, data)]:
+            q = CallbackQuery(
+                id="1",
+                from_user=User(id=user, is_bot=False, first_name="test"),
+                message=message,
+                chat_instance="local",
+                data=payload,
+            )
+            await dp.feed_update(bot, Update(update_id=1, callback_query=q))
+        await bot.session.close()
+
+    asyncio.run(run())
+    answer.assert_awaited_once()
+    assert (
+        "Next" in answer.await_args.args[0]
+        and answer.await_args.kwargs["protect_content"]
+    )
+    msg.buttons[0][0].click.assert_not_awaited()
+
+
+def test_history_pages_and_removals(reg):
+    from polygun_bridge.management_bot.aiogram_bind import history_links
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    msg = screen([[control("Next", bytes([i])) for i in range(13)]])
+    reg.observe(msg)
+    msg.buttons = []
+    assert reg.observe(msg) == "keyboard_changed"
+    msg.buttons = [[control("Next")]]
+    reg.observe(msg)
+    for i in range(12, 21):
+        msg.id = i
+        reg.observe(msg)
+    for cmd in ("/menus", "/screen 1", "/changes 2"):
+        for n, label in ((1, "Avanti"), (2, "Indietro")):
+            response = router.handle(1, f"{cmd} {n}")
+            markup = history_links(response)
+            assert label in [b.text for row in markup.inline_keyboard for b in row]
+            assert all(
+                len(b.callback_data.encode()) <= 64
+                for row in markup.inline_keyboard
+                for b in row
+            )
+    assert router.handle(1, "/changes 2 2").count("rimosso") == 3
+    assert "Next" not in router.handle(1, "/screen 2")
+    assert "aggiunto" in router.handle(1, "/changes 3")
+    assert not reg.db.execute("SELECT 1 FROM consultations").fetchone()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/screen 0",
+        "/changes -1",
+        "/menus 100001",
+        "/screen 9223372036854775808",
+        "/changes 1 +2",
+        "/capabilities 1_0",
+    ],
+)
+def test_invalid_history_command(reg, command):
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    assert "rifiutata" in router.handle(1, command)
+
+
+def test_history_scope_and_hidden_text(reg):
+    from polygun_bridge.management_bot.commands import ManagementRouter
+    from polygun_bridge.providers.screens import Catalog
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    msg = screen([[control("Over 2.5 YES")]])
+    reg.observe(msg)
+    msg.buttons = [[control("Over 2.5 NO")]]
+    reg.observe(msg)
+    assert "identificativo" in router.handle(1, "/changes 2")
+    assert "Over" not in router.handle(1, "/screen 2")
+    assert not reg.db.execute("SELECT 1 FROM snapshots").fetchone()
+    with reg.db._conn:
+        reg.db.execute(
+            "INSERT INTO provider_accounts(provider,account) VALUES('polygun','99')"
+        )
+        reg.db.execute(
+            "INSERT INTO mappings(provider,account,version,manifest) VALUES('polygun','99','4','{}')"
+        )
+    other = Catalog(
+        reg.db, ("polygun", "99"), reg.slots["polygun"].adapter.manifest, RULES
+    )
+    assert other.observe(screen([[control("Wallet")]])) == 3
+    assert "/screen 3" not in router.handle(1, "/menus")
+    for cmd in ("/screen 3", "/changes 3"):
+        assert "rifiutata" in router.handle(1, cmd)
+
+
+def test_history_duplicate_observed_label(reg):
+    from polygun_bridge.polygun.navigation import OBSERVED
+
+    msg = screen([[control(x) for x in OBSERVED] + [control("🔍 Markets")]])
+    assert reg.observe(msg) == "menu_ambiguous"
+    assert reg.observe(msg) is None
+
+
+def test_prompt_disables_dashboard_binding(reg):
+    from polygun_bridge.polygun.navigation import OBSERVED
+
+    cat = reg.slots["polygun"].adapter.catalog
+    msg = screen([[control(name, name.encode()) for name in OBSERVED]])
+    msg.reply_markup = NS(force_reply=True)
+    sid = cat.observe(msg)
+    assert cat.menu(sid) == "unclassified"
+    assert "input" in reg.catalog_page(1)
+
+
+def test_parent_and_association_are_distinct(reg):
+    from polygun_bridge.management_bot.commands import ManagementRouter
+
+    router = ManagementRouter(reg.service)
+    router.registry = reg
+    cat = reg.slots["polygun"].adapter.catalog
+    button = control("Next", b"distinct")
+    origin = cat.observe(
+        screen([[control("Full"), control("Open"), control("Closed"), button]])
+    )
+    reply = screen([])
+    reply.id = 12
+    reply.reply_to_msg_id = 11
+    target = cat.observe(reply)
+    assert "Risposta al messaggio di /screen 1" in router.handle(1, "/screen 2")
+    assert "→ /screen 2" not in router.handle(1, "/screen 1")
+    assert cat.associate(origin, button, target)
+    assert "→ /screen 2" in router.handle(1, "/screen 1")
+    assert not cat.associate(origin, button, target)
+    button.click.assert_not_awaited()

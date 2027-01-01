@@ -49,6 +49,7 @@ def scenario(tmp_path):
         router = boot(db, 1)
         router.service.resume(1)
         client = MagicMock()
+        client.get_messages = AsyncMock(return_value=[])
         client.get_entity = AsyncMock(
             return_value=NS(id=7, username="synthetic", bot=True)
         )

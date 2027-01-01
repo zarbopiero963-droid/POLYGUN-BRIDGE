@@ -90,11 +90,12 @@ async def monitor(router, notify):
     counter = 0
     while True:
         router.registry.retry_due()
+        delivered = await notify.flush()
         online = router.connected()
         if online != connected:
             await notify("telegram_reconnect" if online else "telegram_disconnect")
             connected = online
-        if counter % 12 == 0:
+        if counter % 12 == 0 or delivered == "update_available":
             try:
                 sha = (PREFIX / "candidate.sha").read_text().strip()
             except OSError:
@@ -102,7 +103,9 @@ async def monitor(router, notify):
             if (
                 re.fullmatch("[0-9a-f]{40}", sha)
                 and router.db.get_setting("notified_update") != sha
-                and await notify("update_available")
+                and (
+                    delivered == "update_available" or await notify("update_available")
+                )
             ):
                 router.db.set_setting("notified_update", sha)
             alarms = snapshot().alarms(**router.thresholds())
@@ -126,7 +129,9 @@ async def run(router):
             )
             if bot.id in registry.peer_ids | {owner, 777000}:
                 raise PermissionError
-            notify = router.notify = Delivery(bot, owner, router.prefs)
+            notify = registry.notify = router.notify = Delivery(
+                bot, owner, router.prefs
+            )
         async with asyncio.timeout(45):
             await client.connect()
             if not await client.is_user_authorized():
@@ -147,6 +152,11 @@ async def run(router):
         intake = Intake(router.db, router.sources)
         await readiness(router.db, client.is_connected)
 
+        async def observe(message):
+            change = registry.observe(message)
+            if change:
+                await notify(change)
+
         @client.on(events.NewMessage())
         async def receive(event):
             try:
@@ -160,7 +170,7 @@ async def run(router):
         async def edited(event):
             if event.chat_id in peers:
                 try:
-                    registry.observe(event.message)
+                    await observe(event.message)
                 except sqlite3.Error:
                     await notify("database_error")
 
@@ -172,7 +182,7 @@ async def run(router):
             ):
                 return
             if event.chat_id in peers:
-                registry.observe(event.message)
+                await observe(event.message)
                 return
             chat = str(event.chat_id)
             if (
