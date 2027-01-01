@@ -708,7 +708,7 @@ U12 | 8 | UUID, separazione e deduplicazione | mapping.py, database/v3.py | scop
 U13 | 8 | Migrazione, backup e ripristino in pausa | security/archive.py | restore, restore_v2 | #8 | implementato | sintetica | VM da provare | E
 U14 | 9 | Timeout, arresto individuale e globale | providers/registry.py | isolation, stop_inflight, guards | #8 | parziale | sintetica | sessione comune | B/E
 U15 | 10–14 | Guida di estensione e continuità | docs/PROVIDER_INTEGRATION_GUIDE.md | test_universal.py | #8 | documentato | sintetica | revisione indipendente | E
-U16 | 3 | Dimensioni della selezione per #20 | models.py | issue20_dimensions, bad_line | #8 | modello | sintetica | parser semantico assente | B/C
+U16 | 3 | Dimensioni della selezione per #20 | models.py | issue20_dimensions, bad_line | #8 | modello | sintetica | mapping autentico assente | B/C
 U17 | 7,9 | Visibilità e riconnessione Aiogram | management_bot/aiogram_bind.py | aiogram_reconnect_and_keyboard | #8 | collegato | sintetica | nessuna sessione autentica | B
 U18 | 8,9 | Revoca e correlazione per provider | providers/registry.py | test_runtime_safety.py test_scoped_polygun_read | #8 | collegato | sintetica | callback reali assenti | C
 U19 | 8 | Recupero manuale e storico dei tentativi | database/v4.py, providers/registry.py | test_provider_recovery.py | #22 | collegato | sintetica | singola istanza | B/E
@@ -724,9 +724,9 @@ L03 | 13 | Attesa persistente e riavvio | polygun/wait.py | test_lookup_flood_re
 L04 | 11 | Preferenze e invio | notifications/delivery.py | test_notifications, test_notification_retry_persistent | sost. #10 | collegato | sintetica | nessuna garanzia di consegna | B
 L05 | 21 | Installazione e backup | scripts/install.sh, scripts/backup.sh | linux-offline.sh | sost. #10 | implementato | container offline | systemctl simulato | E
 L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | sost. #10 | collegato | simulazione | finestra prima del polling | E
-L07 | 7 | Separare prezzi e selezione | models.py, polygun/response.py | test_price_not_selection | sost. #10 | parziale | sintetica | dizionario e risoluzione nella #20 | C
+L07 | 7 | Separare prezzi e selezione | models.py, polygun/response.py | test_price_not_selection | sost. #10 | parziale | sintetica | risoluzione autentica pendente | C
 L08 | 7,10 | Validità temporale letture passive | polygun/freshness.py, providers/polygun.py | test_age_boundary, test_visible_invalid_times, test_recent_balance_dispatcher | #23 | collegato | sintetica | età del messaggio, aggiornamento alla fonte non garantito | C
-L09 | 7,10 | Correlazione distinta da attribuzione economica | polygun/response.py, models.py, mapping.py, providers/registry.py | test_only_telegram_correlation, test_quote_has_no_target_and_cannot_be_saved | #23 | blocco attivo | sintetica | risoluzione semantica da completare nella #20 | C
+L09 | 7,10 | Correlazione distinta da attribuzione economica | polygun/response.py, models.py, mapping.py, providers/registry.py | test_only_telegram_correlation, test_quote_has_no_target_and_cannot_be_saved | #23 | blocco attivo | sintetica | risoluzione autentica pendente | C
 
 ## Catalogo inline · issue #11
 
@@ -761,6 +761,17 @@ M13 | 11,14 | Notifiche differite | notifications/delivery.py | test_notificatio
 M14 | 7 | Ambiguità | providers/screens.py | test_scoped_association, test_ambiguous_menu | sost. #17 | associazione univoca | lettore | sintetica | risposte reali
 M15 | 21,22 | Manuali e prove | docs/OPERATIONS.md, scripts/install.sh | test_activation | sost. #17 | procedure aggiornate | installer | Debian 12 e Ubuntu 24.04 in container | systemd reale e H24
 M16 | 1–30 | Corrispondenza delle sezioni | README.md, docs/REQUIREMENTS_MATRIX.md | test_readme_sections_match_matrix | sost. #17 | controllo strutturale | pytest | 535 voci testuali | audit funzionale ancora necessario
-M17 | 6–8 | Separazione segnali e schermate | models.py, providers/history.py | test_history_scope_and_hidden_text, test_compact_has_no_structured_selection | sost. #17 | nessuna inferenza | SQLite | sintetica | dizionario e risoluzione nella #20
+M17 | 6–8 | Separazione segnali e schermate | models.py, providers/history.py | test_history_scope_and_hidden_text, test_compact_has_no_structured_selection | sost. #17 | nessuna inferenza | SQLite | sintetica | risoluzione autentica pendente
 M18 | 13 | Classificazione errori, riattivazione e rilascio delle risorse | providers/recovery.py, providers/registry.py | test_recover_transport, test_stop_nonrecoverable, test_failed_release_recovery | #25 | collegato | monitor | sintetica | interruzioni autentiche H24
 M19 | 13,14 | Persistenza dei limiti obbligatori | providers/recovery.py, polygun/wait.py | test_mandatory_wait_survives_restart, test_retry_after_during_connection_cycle, test_legacy_and_peer_wait | #25 | collegato | SQLite v5 | sintetica | limiti effettivi Telegram
+
+## Aggiornamento issue #20 · prevale sulle associazioni storiche per queste funzioni
+
+ID | § | Requisito o vincolo | File | Test area | PR | Implementazione | Verifica | Impedimenti o limiti | Residuo
+---|---|---|---|---|---|---|---|---|---
+S01 | 5,10 | Profili per fonte e priorità | management_bot/commands.py, signals/contract.py | test_settings, test_bad_settings, test_conflict | issue #20 | collegata | sintetica | alias espliciti | B
+S02 | 6 | Formati e URL localizzati | parsers/signals.py, parsers/messages.py | test_standard, test_natural, test_bad, test_url_alias_and_scope | issue #20 | collegata | sintetica | frasi controllate | B
+S03 | 6,8,9 | Dizionario e Decimal | signals/contract.py, parsers/signals.py | test_vocabulary, test_numbers | issue #20 | locale | sintetica | nessuna equivalenza automatica | B/C
+S04 | 7,8 | Identità, isolamento e vincoli | signals/resolution.py, providers/polygun.py | test_mismatch, test_scoped_review, test_compact_is_not_a_default_market | issue #20 | risolutore collegato | sintetica | mapping PolyGun vuoto | C
+S05 | 10,12,14 | Riepilogo, duplicati e modifiche | queue/intake.py, runtime.py, signals/resolution.py | test_runtime_to_private_dispatcher, test_edit_before_original, test_persistence | issue #20 | collegata | offline | solo aggiornamenti ricevuti | B
+S06 | 6,14,22 | Scadenze e ripristino v5 | providers/registry.py, polygun/live.py, queue/intake.py | test_restored, test_time, test_expiry_after_receipt | issue #20 | collegata | sintetica | nessun nuovo schema | B/E

@@ -16,6 +16,8 @@ from .screens import Catalog
 
 
 class Provider:
+    # No authenticated complete market definitions or settlement rules yet.
+    verified_signal_markets = frozenset()
     config_keys = ("POLYGUN_BOT_USERNAME", "POLYGUN_BOT_ID", "POLYGUN_VISIBLE_READS")
 
     def __init__(self, client, service, env):

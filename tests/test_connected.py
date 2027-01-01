@@ -319,6 +319,21 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
             from_user=User(id=1, is_bot=False, first_name="test"),
             text="/markets 1",
         )
+        signal = NS(
+            chat_id=-42,
+            id=16,
+            out=False,
+            raw_text=URL + " Over 2.5 YES",
+            date=datetime.now(UTC),
+        )
+        await handlers[0](signal)
+        await dp.feed_update(
+            bot,
+            Update(update_id=2, message=msg.model_copy(update={"text": "/signal 2"})),
+        )
+        assert "unverified_market" in answer.await_args.args[0]
+        await handlers[1](signal)
+        assert "edited" in router.handle(1, "/signal 2")
         await dp.feed_update(bot, Update(update_id=1, message=msg))
 
     monkeypatch.setattr(Dispatcher, "start_polling", poll)

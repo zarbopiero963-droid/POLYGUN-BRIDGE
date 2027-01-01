@@ -395,9 +395,10 @@ class Registry:
             """SELECT 1 FROM consultations c
             LEFT JOIN requests r ON r.id=c.request_id
             LEFT JOIN messages m ON m.id=r.message_id
-            LEFT JOIN sources s ON s.id=m.source_id
+            LEFT JOIN sources s ON s.id=m.source_id LEFT JOIN extracted e ON e.message_id=m.id
             WHERE c.id=? AND c.provider=? AND c.account=? AND c.state='pending'
             AND (c.request_id IS NULL OR (s.enabled=1 AND r.state='queued'
+            AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
             AND julianday(m.received_at)>=julianday('now','-1 hour')))""",
             (receipt, *self.scope(key)),
         ).fetchone():
@@ -452,7 +453,8 @@ class Registry:
             row = self.db.execute(
                 """SELECT e.payload_json FROM requests r JOIN messages m ON m.id=r.message_id
             JOIN sources s ON s.id=m.source_id JOIN extracted e ON e.message_id=m.id
-            WHERE r.id=? AND s.enabled=1 AND r.state='queued' AND julianday(m.received_at)>=julianday('now','-1 hour')""",
+            WHERE r.id=? AND s.enabled=1 AND r.state='queued' AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
+            AND julianday(m.received_at)>=julianday('now','-1 hour')""",
                 (request,),
             ).fetchone()
             if not row or not row[0]:

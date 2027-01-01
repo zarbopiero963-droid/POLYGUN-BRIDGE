@@ -896,3 +896,9 @@ Prima del passaggio a SQLite v5 conservare una copia cifrata del database e la r
 ### Consultare le revisioni dal gestionale
 
 Dopo la selezione del provider, usare `/menus` e scegliere una schermata. I pulsanti locali mostrano i dettagli e il confronto con la revisione precedente. `/capabilities` distingue le fonti di verifica e mostra con la barra iniziale solo i comandi informativi disponibili. Vedere il [manuale operativo](docs/OPERATIONS.md) per pagine, notifiche e limiti.
+
+## Segnali Telegram universali · issue #20
+
+Il proprietario configura ogni fonte con `/sources format ID standard` e `/signals ID`. Per leggere gli ultimi ingressi usa `/signal`, poi `/signal ID` per il dettaglio. Il formato automatico riconosce anche `https://polymarket.com/it/sports/demo/match + Over 2.5 YES` (esempio sintetico). L'esito YES si riferisce alla selezione Over. Il link da solo non identifica il mercato.
+
+I segnali restano sospesi. La verifica locale richiede un catalogo economico verificato per provider, account e versione. PolyGun non dispone ancora di mapping autentici abilitati. Nessun segnale invia ordini o preme pulsanti. Consultare [sintassi, limiti ed esempi](docs/ISSUE_20_COMPATIBILITY.md).

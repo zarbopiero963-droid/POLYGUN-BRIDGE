@@ -52,3 +52,9 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 2. Affrontare separatamente la #20 con dizionario verificato, configurazioni per fonte e controlli di ambiguità.
 3. Completare l'audit funzionale delle 30 sezioni. La verifica automatica confronta titoli e testo dei requisiti con la matrice, senza attestare l'implementazione di ogni voce.
 4. Organizzare con il proprietario installazione, autenticazione, verifiche informative Telegram e PolyGun, systemd reale e continuità H24.
+
+## Dopo le otto integrazioni
+
+1. Revisionare la PR della [issue #20](ISSUE_20_COMPATIBILITY.md). Parser e riepilogo sono collegati al gestionale. Il dizionario è locale e la risoluzione positiva è verificata soltanto con dati sintetici.
+2. Verificare con il proprietario la completezza del catalogo reale e dei regolamenti prima di abilitare mapping specifici. Mantenere separati i callback.
+3. Audit funzionale delle 535 voci, installazione controllata e collaudi autentici Telegram, PolyGun, systemd e H24 ancora da eseguire.

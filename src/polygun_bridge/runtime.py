@@ -166,13 +166,22 @@ async def run(router):
                 await notify("database_error")
                 configure_logging().error("intake_failure")
 
-        @client.on(events.MessageEdited(incoming=True))
+        @client.on(events.MessageEdited())
         async def edited(event):
-            if event.chat_id in peers:
-                try:
+            try:
+                if event.chat_id in peers:
                     await observe(event.message)
-                except sqlite3.Error:
-                    await notify("database_error")
+                elif (
+                    type(event.chat_id) is int
+                    and type(event.id) is int
+                    and event.id > 0
+                ):
+                    chat = str(event.chat_id)
+                    intake.edited(chat, event.id)
+                    if router.sources.is_authorized(chat):
+                        await notify("market_unknown")
+            except sqlite3.Error:
+                await notify("database_error")
 
         async def process(event):
             if (
@@ -195,11 +204,18 @@ async def run(router):
             state = router.service.status()
             if state["paused"] or state["emergency_stop"] or not state["running"]:
                 return
+            forwarded = getattr(getattr(event, "fwd_from", None), "date", None)
+            if getattr(event, "edit_date", None) or (
+                forwarded and forwarded > event.date
+            ):
+                intake.edited(chat, event.id)
+                await notify("market_unknown")
+                return
             result = intake.accept(
                 source_telegram_id=chat,
                 telegram_message_id=event.id,
                 body=event.raw_text or "",
-                received_at=event.date,
+                received_at=min(event.date, forwarded) if forwarded else event.date,
             )
             await notify("message_received")
             await notify(

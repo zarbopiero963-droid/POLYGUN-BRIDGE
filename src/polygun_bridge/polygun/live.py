@@ -77,7 +77,8 @@ class Reader:
                     """SELECT json_extract(e.payload_json,'$.url'),m.received_at FROM requests r
                 JOIN messages m ON m.id=r.message_id JOIN sources s ON s.id=m.source_id
                 JOIN extracted e ON e.message_id=m.id WHERE r.id=? AND r.state='queued' AND s.enabled=1
-                AND julianday(m.received_at)>=julianday('now','-1 hour')""",
+                AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
+            AND julianday(m.received_at)>=julianday('now','-1 hour')""",
                     (request,),
                 ).fetchone()
                 if not row:
@@ -107,7 +108,8 @@ class Reader:
                             """UPDATE requests SET state='in_progress'
                                WHERE id=? AND state='queued' AND message_id IN
                                (SELECT m.id FROM messages m JOIN sources s ON m.source_id=s.id
-                                WHERE s.enabled=1 AND julianday(m.received_at)>=julianday('now','-1 hour'))""",
+                                JOIN extracted e ON e.message_id=m.id WHERE s.enabled=1 AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
+            AND julianday(m.received_at)>=julianday('now','-1 hour'))""",
                             (request,),
                         )
                         if changed.rowcount != 1:

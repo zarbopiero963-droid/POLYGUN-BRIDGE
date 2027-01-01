@@ -4,8 +4,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
+LINK = r"https://(?:www\.)?polymarket\.com/(?:(?:it|en|es|fr|de|pt|pl|ja|ko|zh)/)?(?:sports|event|market)/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+){0,5}/?"
+
 
 def valid_market(url):
+    return isinstance(url, str) and len(url) <= 1024 and bool(re.fullmatch(LINK, url))
+
+
+def _legacy_link(url):
     return isinstance(url, str) and bool(
         re.fullmatch(
             r"https://(?:www\.)?polymarket\.com/(?:event|market)/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)?/?",
@@ -63,7 +69,7 @@ def parse_message(body, *, now=None, fmt="auto", minimum=None):
             if fields.get("url", links[0]) != links[0]:
                 raise ValueError
             fields["url"] = links[0]
-        if not valid_market(fields.get("url")):
+        if not _legacy_link(fields.get("url")):
             raise ValueError
         for key in ("amount", "price", "odds"):
             if key in fields:

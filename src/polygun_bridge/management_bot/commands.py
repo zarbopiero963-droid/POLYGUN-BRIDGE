@@ -1,3 +1,4 @@
+import json
 import re
 import sqlite3
 from dataclasses import asdict
@@ -9,6 +10,10 @@ from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
 from polygun_bridge.providers.history import browse
 from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
+
+from ..parsers.messages import unique
+from ..signals.contract import Policy, policy
+from ..signals.resolution import summary
 
 MENU = {
     "Schermate": "/menus",
@@ -37,6 +42,8 @@ MENU = {
 }
 INFO = frozenset(READ_KINDS)
 COMMANDS = tuple(MENU.values()) + (
+    "/signal",
+    "/signals",
     "/screen",
     "/changes",
     "/start",
@@ -79,6 +86,28 @@ class ManagementRouter:
                     if cmd not in INFO
                     or (self.registry and cmd in self.registry.actions())
                 )
+            if cmd == "/signal":
+                return summary(self, args)
+            if cmd == "/signals":
+                if not args:
+                    return "/signals ID [JSON] · /sources format ID auto|standard|compact|natural|json|text"
+                source = self.sources.get(args[0])
+                if not source:
+                    raise ValueError
+                config = policy(self.db, source["id"])
+                if len(args) > 1:
+                    changes = json.loads(
+                        text.split(None, 2)[2], object_pairs_hook=unique
+                    )
+                    if not isinstance(changes, dict):
+                        raise ValueError
+                    config = Policy.model_validate(
+                        config.model_dump(mode="json") | changes
+                    )
+                    self.db.set_setting(
+                        f"signals/{source['id']}", config.model_dump_json()
+                    )
+                return f"{source['message_format']} · {bool(source['enabled'])} · {config.model_dump_json()}"
             if cmd == "/inline":
                 if not self.registry:
                     return "Nessun provider"
@@ -184,7 +213,13 @@ class ManagementRouter:
             elif cmd != "/status":
                 return "Usa /help"
             return str(s.status())
-        except (ValueError, KeyError, PermissionError, sqlite3.IntegrityError):
+        except (
+            ValueError,
+            KeyError,
+            RecursionError,
+            PermissionError,
+            sqlite3.IntegrityError,
+        ):
             self.db._conn.rollback()
             return "Operazione rifiutata"
 
@@ -209,7 +244,10 @@ class ManagementRouter:
             elif (
                 op == "format"
                 and len(rest) == 1
-                and re.fullmatch(r"auto|text|json(?::[a-zA-Z_]{1,40})?", rest[0])
+                and re.fullmatch(
+                    r"auto|standard|compact|natural|text|json(?::[a-zA-Z_]{1,40})?",
+                    rest[0],
+                )
             ):
                 r.set_format(ident, rest[0])
             elif op == "remove":
@@ -217,7 +255,7 @@ class ManagementRouter:
             else:
                 r.set_enabled(ident, {"on": True, "off": False}[op])
         return (
-            "/sources add ID tipo nome | on/off/remove ID | rename ID nome | format ID auto/json/text\n"
+            "/sources add ID tipo nome | on/off/remove ID | rename ID nome | format ID auto/json/text/standard/compact/natural · /signals ID\n"
             + "\n".join(
                 f"{x['telegram_id']} {x['name']} {bool(x['enabled'])}"
                 for x in r.list_all()
