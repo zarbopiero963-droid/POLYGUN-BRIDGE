@@ -66,7 +66,9 @@ def build_dispatcher(router, token, reader=None):
             and "/markets" in reader.actions() - reader.actions(buttons=True)
         ):
             await message.answer(
-                "Usa /markets ID oppure /markets URL", reply_markup=keyboard()
+                "Usa /markets ID oppure /markets URL",
+                reply_markup=keyboard(),
+                protect_content=True,
             )
             return
         parts = text.split()
@@ -83,7 +85,16 @@ def build_dispatcher(router, token, reader=None):
         elif parts and parts[0] in INFO | {"/retry"}:
             try:
                 result = await reader.consult(actor, text)
-                event = "polygun_reply"
+                event = (
+                    "market_unknown"
+                    if result.startswith(
+                        ("Risposta non verificata", "Risposta correlata")
+                    )
+                    else "polygun_reply"
+                )
+            except ConnectionError:
+                event = "telegram_disconnect"
+                result = "Connessione interrotta. Verifica la chat del provider."
             except UnverifiedButton:
                 result = "Pulsante non verificato. Nessun clic eseguito. Consulta il provider direttamente."
             except TimeoutError:
@@ -93,13 +104,17 @@ def build_dispatcher(router, token, reader=None):
                 result = "Consultazione non confermata. Controlla la chat del provider."
         else:
             result = router.handle(actor, text)
+            if parts[:2] == ["/sources", "add"] and result.startswith("/sources"):
+                event = "source_added"
             if text in ("/stop", "/emergency"):
                 event = "emergency_stop"
             elif text == "/restart":
                 event = "restart"
         if event and getattr(router, "notify", None):
             await router.notify(event)
-        await message.answer(result[:4000], reply_markup=keyboard())
+        await message.answer(
+            result[:4000], reply_markup=keyboard(), protect_content=True
+        )
         if router.restart:
             await dispatcher.stop_polling()
 

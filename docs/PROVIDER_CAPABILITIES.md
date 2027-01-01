@@ -12,9 +12,13 @@ Una capacità ha evidenze separate per documentazione ufficiale, comunicazione d
 
 | Provider | Funzione | Stato | Evidenza e limiti |
 |---|---|---|---|
-| PolyGun | Mercati | PARZIALMENTE SUPPORTATA | [Guida ufficiale](https://polygun.gitbook.io/polygun-docs/llms.txt) e prove sintetiche di apertura |
-| PolyGun | Saldo, portafoglio, ordini | NON VERIFICATA | Menu documentato e prove di selezione sintetiche. Nessuna lettura strutturata certificata |
+| PolyGun | Mercati | PARZIALMENTE SUPPORTATA | [Guida ufficiale](https://polygun.gitbook.io/polygun-docs/llms.txt) e prove sintetiche di apertura. Nessun prezzo assegnato alla selezione. Liste passive di soli link recenti |
+| PolyGun | Saldo e riepiloghi di portafoglio e ordini | PARZIALMENTE SUPPORTATA con lettura visibile locale | Solo ultimo messaggio del bot, test sintetici. Singoli ordini e posizioni non verificati |
 | PolyGun | Commissioni e slippage | Informazione economica | [Supporto](https://github.com/zarbopiero963-droid/POLYGUN-BRIDGE/issues/3), calcoli teorici sintetici |
 | PolyCopy | Tutte le consultazioni | NON VERIFICATA | Nessuna factory registrata. In attesa delle risposte del supporto |
 
-Solo `/markets URL` e `/markets ID` sono abilitabili con la connessione. Il registro dei callback autentici resta vuoto e i pulsanti che richiedono un clic verificato restano nascosti. Nessun collaudo autentico svolto. La voce PolyCopy è solo descrittiva.
+Per impostazione predefinita solo `/markets URL` e `/markets ID` sono abilitabili con la connessione. Il registro dei callback autentici resta vuoto e i pulsanti che richiedono un clic verificato restano nascosti. Nessun collaudo autentico svolto. La voce PolyCopy è solo descrittiva.
+
+Con POLYGUN_VISIBLE_READS=1 il gestionale espone anche i comandi senza argomento. Consultare il manuale operativo per i limiti di questa modalità.
+
+Il filtro di età si applica a tutte le letture passive, con le soglie descritte nel [manuale operativo](OPERATIONS.md#età-del-messaggio-visibile).

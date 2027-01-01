@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 from ..core.consultation import guard
-from ..mapping import READ_KINDS, save
+from ..mapping import READ_KINDS, normalize, save
+from ..models import Freshness
 from ..parsers.messages import valid_market
 from ..security.access import assert_owner
 from .base import Adapter, Result, State
@@ -334,8 +335,19 @@ class Registry:
             async with asyncio.timeout(slot.timeout):
                 result = Result.model_validate(await slot.task)
             self._active(key, receipt)
+            if result.freshness not in (None, Freshness.RECENT):
+                state = "unknown"
+                return (
+                    f"Risposta non verificata. Messaggio {result.freshness.value}. "
+                    "Nessun dato registrato. Aggiorna la schermata nella chat del provider."
+                )
             if result.state == "correlated":
                 state = "correlated"
+                if cmd == "/markets":
+                    return (
+                        "Risposta correlata al messaggio. Mercato o selezione non verificati. "
+                        "Nessun valore economico attribuito. Controlla la chat del provider."
+                    )
                 return (
                     "Risposta correlata. Verifica il contenuto nella chat del provider."
                 )
@@ -350,7 +362,18 @@ class Registry:
                     expected=cmd,
                 )
                 state = "received"
-                return "Dati validati e registrati."
+                values = normalize(result.payload).model_dump(
+                    mode="json", exclude_none=True, exclude_unset=True
+                )
+                lines = [f"{key} · {cmd}"] + [
+                    f"{name}: {value}" for name, value in values.items()
+                ]
+                if result.freshness == Freshness.RECENT:
+                    lines.insert(
+                        1,
+                        "Messaggio recente alla lettura. Valori della schermata, senza conferma in tempo reale.",
+                    )
+                return "\n".join(lines)
             state = "unknown"
             return "Risposta non verificata. Controlla la chat originale."
         except (ConnectionError, TimeoutError):

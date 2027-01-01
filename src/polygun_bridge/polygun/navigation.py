@@ -154,6 +154,7 @@ async def navigate(client, conv, peer, action, check):
             direct_reply(reply, peer.id, last.id)
         if validate(reply) is not True:
             raise MenuMismatch
+        return reply
     finally:
         client.remove_event_handler(on_edit, builder)
         edited.cancel()

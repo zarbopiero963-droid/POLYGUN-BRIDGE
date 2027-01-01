@@ -1,7 +1,6 @@
 """Owner-initiated read-only navigation. Never click by fuzzy text."""
 
 import asyncio
-import time
 
 from telethon.errors import FloodWaitError
 
@@ -9,7 +8,13 @@ from polygun_bridge.parsers.messages import valid_market
 
 from ..core.consultation import guard
 from .catalog import MenuMismatch
-from .navigation import direct_reply, navigate
+from .navigation import direct_reply, incoming, navigate
+from .response import market_links
+from .wait import check_wait, defer
+
+
+class MarketMismatch(MenuMismatch):
+    """The direct Telegram reply is verified, but its links are ambiguous."""
 
 
 class Reader:
@@ -17,26 +22,16 @@ class Reader:
         self.managed = managed
         self.client, self.peer, self.service = client, peer, service
         self.lock = asyncio.Lock()
-        self.wait_key = f"reader_until/polygun/{service.owner_id}"
-        self.until = float(
-            service.db.get_setting(
-                self.wait_key, service.db.get_setting("reader_until", "0")
-            )
-        )
 
     def check(self):
         if self.managed:
             guard.get()()
+        check_wait(self.service.db, self.peer.id)
         state = self.service.status()
-        if (
-            not state["running"]
-            or state["paused"]
-            or state["emergency_stop"]
-            or time.time() < self.until
-        ):
+        if not state["running"] or state["paused"] or state["emergency_stop"]:
             raise MenuMismatch
 
-    async def consult(self, actor, command):
+    async def consult(self, actor, command, *, visible=False):
         from polygun_bridge.security.access import assert_owner
 
         assert_owner(actor, self.service.owner_id)
@@ -46,10 +41,23 @@ class Reader:
             self.check()
             try:
                 async with asyncio.timeout(25):
+                    if visible:
+                        if command not in (
+                            "/markets",
+                            "/balance",
+                            "/portfolio",
+                            "/orders",
+                        ):
+                            raise MenuMismatch
+                        messages = await self.client.get_messages(self.peer, limit=1)
+                        self.check()
+                        if not messages:
+                            raise MenuMismatch
+                        incoming(messages[0], self.peer.id)
+                        return messages[0]
                     return await self.read(command)
             except FloodWaitError as exc:
-                self.until = time.time() + exc.seconds
-                self.service.db.set_setting(self.wait_key, str(self.until))
+                defer(self.service.db, self.peer.id, exc)
                 raise MenuMismatch from None
 
     async def read(self, command):
@@ -93,6 +101,10 @@ class Reader:
                     sent = await conv.send_message(url, link_preview=False)
                     reply = await conv.get_response(sent)
                     direct_reply(reply, self.peer.id, sent.id)
+                    links = market_links(reply)
+                    if links and links != [url]:
+                        self.check()
+                        raise MarketMismatch
                     self.check()
                     self._record(request, cmd, url)
                 except BaseException:
@@ -104,9 +116,13 @@ class Reader:
                             )
                     raise
             else:
-                await navigate(self.client, conv, self.peer, cmd[1:], self.check)
+                reply = await navigate(
+                    self.client, conv, self.peer, cmd[1:], self.check
+                )
                 self.check()
                 self._record(None, cmd, None)
+        if self.managed:
+            return reply
         return "Messaggio ricevuto. Verifica il contenuto nella chat privata PolyGun."
 
     def _record(self, request, cmd, url):

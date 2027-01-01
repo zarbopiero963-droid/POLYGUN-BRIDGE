@@ -4,7 +4,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
-from ..models import Key
+from ..models import Freshness, Key
 
 
 class UnverifiedButton(RuntimeError):
@@ -51,6 +51,7 @@ class Manifest(BaseModel):
 
 
 class Result(BaseModel):
+    freshness: Freshness | None = None
     state: Literal["received", "unknown", "missing", "changed", "correlated"]
     payload: str | None = None
 

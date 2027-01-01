@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -27,8 +28,20 @@ Probability = Annotated[Amount, Field(ge=0, le=1)]
 Key = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
 
 
+class Freshness(StrEnum):
+    RECENT = "recente"
+    HISTORICAL = "storico"
+    EXPIRED = "scaduto"
+    UNVERIFIABLE = "con data non verificabile"
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    # Only recognised numeric tokens, never the surrounding provider message.
+    quoted_values: dict[
+        Annotated[str, Field(pattern="^[a-z_]+$")],
+        Annotated[str, Field(pattern=r"^-?\$?[0-9]+(?:\.[0-9]+)?(?:\s*(USD|¢))?$")],
+    ] = Field(default_factory=dict, exclude=True)
     original_id: Key
     updated_at: AwareDatetime
     currency: Annotated[str, Field(pattern="^[A-Z]{3,10}$")] | None = None
@@ -41,6 +54,21 @@ class Selection(BaseModel):
     label: Key
     participant: Key | None = None
     outcome: Key | None = None
+
+
+class UnassignedQuote(Record):
+    """Syntactic numeric observation only. No target can be bound or persisted."""
+
+    kind: Literal["unassigned_quote"]
+    yes: Probability | None = None
+    no: Probability | None = None
+    liquidity: Positive | None = None
+    volume: Positive | None = None
+    event_id: None = None
+    market_id: None = None
+    period: None = None
+    line: None = None
+    selection: None = None
 
 
 class Market(Record):
@@ -92,3 +120,31 @@ class AccountRecord(Record):
         ):
             raise ValueError("balance")
         return self
+
+
+class Statement(Record):
+    """Aggregates without asserting individual positions or orders."""
+
+    kind: Literal["portfolio_summary", "orders_summary"]
+    total_volume: Positive | None = None
+    total_pnl: Amount | None = None
+    positions_value: Positive | None = None
+    locked: Positive | None = None
+
+    @model_validator(mode="after")
+    def check_fields(self):
+        aggregate = any(
+            v is not None
+            for v in (self.total_volume, self.total_pnl, self.positions_value)
+        )
+        if self.kind == "orders_summary":
+            if self.locked is None or aggregate:
+                raise ValueError("invalid order aggregate")
+        elif not aggregate or self.locked is not None:
+            raise ValueError("invalid portfolio aggregate")
+        return self
+
+
+class MarketList(Record):
+    kind: Literal["market_list"]
+    urls: list[HttpUrl] = Field(min_length=1, max_length=100)

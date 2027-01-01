@@ -47,7 +47,18 @@ Il timer usa RETENTION_DAYS=30 modificabile con un override systemd. Custodire s
 
 Le destinazioni devono essere assenti. Prima di sostituire i dati fermare servizio e timer, creare un backup preventivo, verificare integrità e assenza di journal attivi. Controllare la configurazione ripristinata e disabilitare la rete. Installare il DB come polygun e la configurazione come root con modo 0600. Verificare la pausa prima di riattivare. Non ripristinare token revocati.
 
-Dalla versione con layout current, usare sh scripts/update.sh SHA_COMPLETO come root da un checkout dedicato, nuovo e revisionato, senza file estranei. Il controllo offline avviene a servizio fermo. In caso di errore verificare collegamento current, archivio .sealed e stato SQLite prima di avviare manualmente. Il servizio deve essere già attivo. Il rollback copre eccezioni della migrazione, avvio fallito e mancato stato attivo dopo tre secondi. Il ripristino sospende la coda e lascia il DB in pausa. Errori di arresto, guasti tardivi, interruzioni improvvise e aggiornamenti delle unità richiedono intervento manuale.
+## Aggiornamento controllato
+
+Usare un checkout pulito del commit revisionato, come root. La release installata deve usare il collegamento current e il servizio deve essere attivo. Per installazione e aggiornamento pip usa il bundle CA di sistema oppure BRIDGE_CA_BUNDLE con il percorso di un bundle PEM attendibile verificato localmente. PIP_TRUSTED_HOST viene rifiutato. Il rapporto di installazione è in /etc/polygun-bridge/install.report.
+
+    sh scripts/stage.sh "$SHA"
+    sh scripts/update.sh "$SHA"
+
+Lo staging annuncia il commit locale al gestionale. /updates mostra la release e il numero di archivi di rollback. /backup mostra l'ultima esecuzione registrata dello script di backup. Nessuno di questi comandi Telegram avvia operazioni privilegiate.
+
+Il programma crea una copia cifrata prima della migrazione. Durante la manutenzione blocca la ricezione applicativa. In modalità connessa controlla identità, getMe e integrità del database. In modalità locale verifica il database senza accedere a Telegram. La candidata deve restare attiva con lo stesso InvocationID e indicatore per 15 secondi consecutivi entro 90 controlli. Se fallisce, lo script arresta la candidata e verifica che sia ferma prima di ripristinare software e dati in pausa. Controllare /status, provider e coda prima di riprendere.
+
+Se rimane /opt/polygun-bridge/maintenance fermare il servizio e verificare manualmente collegamento current, archivio .sealed, stato SQLite e processo attivo. Un guasto dopo l'apertura della ricezione richiede verifica manuale per non sovrascrivere nuovi dati. La prova non copre interruzioni di alimentazione né sostituzione delle unità systemd.
 
 Il comando precedente `sh scripts/update.sh DATA_DIR BACKUP_DIR` rimane disponibile solo per la copia cifrata. Con rete a zero il processo esegue il ciclo locale. Lasciando il flag vuoto termina senza avviare i client. Usare esclusivamente il servizio dedicato, evitando processi concorrenti sulla stessa sessione.
 
@@ -71,3 +82,26 @@ L'ID del proprietario viene associato al database al primo avvio, anche locale. 
 2. Verificare la selezione con /providers. Se i tentativi iniziali sono esauriti o la lettura è andata in timeout, usare `/providers on ID_PROVIDER` e verificare /connections. Questo riapre solo la connessione, senza ripetere una lettura. Se appare “chiusura fallita”, il provider è bloccato finché non riesce il rilascio delle risorse.
 3. In /history individuare l'ID della consultazione, prima colonna. Solo per l'ultimo tentativo suspended o unknown associato a un segnale valido, inviare personalmente `/retry ID_CONSULTAZIONE`. Per esempio, con consultazione 17 e segnale 5 usare `/retry 17`. Non usare 5. Ogni tentativo resta nello storico e può avere un solo successore.
 4. Le consultazioni dirette senza ID di coda non sono recuperabili con /retry. Le risposte received o correlated, la revoca della fonte, la scadenza, la pausa e l'arresto bloccano il recupero. Non viene riattivata una coda sospesa da un arresto di emergenza o da un ripristino.
+
+## Lettura visibile facoltativa
+
+Per impostazione predefinita usare /markets ID o /markets URL. Per leggere anche l'ultimo messaggio già visibile, impostare localmente POLYGUN_VISIBLE_READS=1 nel file protetto e riavviare. Aprire personalmente la schermata desiderata. Senza argomento /markets cerca i link ammessi, /balance il saldo negoziabile, /portfolio gli aggregati e /orders il capitale impegnato. Il lettore non preme pulsanti e non cerca indietro nella cronologia. Verificare sempre updated_at e la chat originale. Se non ci sono dati riconoscibili non viene salvata alcuna istantanea.
+
+Il termine FloodWait di PolyGun resta nel database anche dopo il riavvio, inclusa la ricerca iniziale del bot. Trascorsa l'attesa, se offline usare /providers on polygun. Il limite RetryAfter delle notifiche è separato e persistente. Gli avvisi saltati durante l'attesa non vengono rimandati.
+
+### Età del messaggio visibile
+
+Le soglie sono una scelta prudenziale del bridge, senza garanzia di freschezza del provider. Mantenere sincronizzato l'orologio del sistema. Il controllo usa UTC e la data di invio originale. Una modifica può interessare solo la tastiera e non prolunga la validità.
+
+| Età alla lettura | Classificazione | Risultato |
+|---|---|---|
+| Da 0 a 60 secondi inclusi | Recente | Solo campi riconosciuti, con avviso e data del messaggio o dell'ultima modifica |
+| Oltre 60 secondi e fino a 15 minuti inclusi | Storico | Avviso senza valori |
+| Oltre 15 minuti | Scaduto | Avviso senza valori |
+| Data assente, senza fuso, non valida, anteriore al 14 agosto 2013 UTC o futura | Non verificabile | Avviso senza valori |
+
+Anche una modifica anteriore all'invio, futura o malformata rende il messaggio non verificabile. Nessuna tolleranza per date future. Per gli ultimi tre casi lo storico conserva la consultazione come unknown senza salvare un'istantanea. Aggiornare personalmente la schermata del provider. Un messaggio recente può contenere dati già vecchi alla fonte.
+
+### Risposte a /markets URL e /markets ID
+
+Un riferimento diretto valido prova solo la correlazione Telegram. Senza una mappatura verificata del mercato e della selezione, il gestionale indica correlated e non mostra né registra prezzi, volume o liquidità. Vale anche per link identici, più mercati o link discordanti. Una risposta priva di riferimento diretto valido rimane sospesa. Nessuna ripetizione automatica. Con la lettura visibile /markets senza argomento può elencare i link ammessi, senza associare loro prezzi.

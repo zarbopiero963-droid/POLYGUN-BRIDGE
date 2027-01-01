@@ -12,3 +12,5 @@ mv "$stamp" "$dir/snapshot-$(date -u +%Y%m%dT%H%M%SZ)-${stamp##*.}"
 days=${RETENTION_DAYS:-30}
 case "$days" in ''|*[!0-9]*|0) exit 2;; esac
 find "$dir" -mindepth 1 -maxdepth 1 -type d -name 'snapshot-*' -mtime "+$days" -exec rm -r -- {} +
+date -u +%FT%TZ > /opt/polygun-bridge/backup.status
+chmod 644 /opt/polygun-bridge/backup.status

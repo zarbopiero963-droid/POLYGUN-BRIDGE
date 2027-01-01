@@ -713,3 +713,17 @@ U17 | 7,9 | Visibilità e riconnessione Aiogram | management_bot/aiogram_bind.py
 U18 | 8,9 | Revoca e correlazione per provider | providers/registry.py | test_runtime_safety.py test_scoped_polygun_read | #8 | collegato | sintetica | callback reali assenti | C
 U19 | 8 | Recupero manuale e storico dei tentativi | database/v4.py, providers/registry.py | test_provider_recovery.py | #22 | collegato | sintetica | singola istanza | B/E
 U20 | 9 | Riattivazione, cancellazione e chiusura isolata | providers/registry.py, providers/polygun.py | test_provider_recovery.py | #22 | collegato | sintetica | cancellazione cooperativa | B/E
+
+## Integrazione operativa · sostitutiva della #10
+
+ID | README | Requisito | File | Test | PR | Implementazione | Verifica | Limite | Residuo
+---|---|---|---|---|---|---|---|---|---
+L01 | 4,7 | Ricezione e consultazione privata | runtime.py, providers/registry.py | test_runtime_to_private_dispatcher | sost. #10 | collegato | sintetica | rete simulata | B/C
+L02 | 7,10 | Estrazione, modifiche e aggregati | polygun/response.py, polygun/navigation.py | test_edited_dashboard, test_visible_no_click | sost. #10 | parziale | sintetica | nessun callback autorizzato, dettagli singoli assenti | C
+L03 | 13 | Attesa persistente e riavvio | polygun/wait.py | test_lookup_flood_restart | sost. #10 | collegato | sintetica | riconnessione manuale dopo attesa | B
+L04 | 11 | Preferenze e invio | notifications/delivery.py | test_notifications, test_notification_retry_persistent | sost. #10 | collegato | sintetica | nessuna garanzia di consegna | B
+L05 | 21 | Installazione e backup | scripts/install.sh, scripts/backup.sh | linux-offline.sh | sost. #10 | implementato | container offline | systemctl simulato | E
+L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | sost. #10 | collegato | simulazione | finestra prima del polling | E
+L07 | 7 | Separare prezzi e selezione | models.py, polygun/response.py | test_price_not_selection | sost. #10 | parziale | sintetica | dizionario e risoluzione nella #20 | C
+L08 | 7,10 | Validità temporale letture passive | polygun/freshness.py, providers/polygun.py | test_age_boundary, test_visible_invalid_times, test_recent_balance_dispatcher | #23 | collegato | sintetica | età del messaggio, aggiornamento alla fonte non garantito | C
+L09 | 7,10 | Correlazione distinta da attribuzione economica | polygun/response.py, models.py, mapping.py, providers/registry.py | test_only_telegram_correlation, test_quote_has_no_target_and_cannot_be_saved | #23 | blocco attivo | sintetica | risoluzione semantica da completare nella #20 | C
