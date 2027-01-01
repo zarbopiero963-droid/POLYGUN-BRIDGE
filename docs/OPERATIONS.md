@@ -1,51 +1,56 @@
-# Base offline della PR 14
+# Manuale operativo per i collaudi
 
-Usare solo dati sintetici e una macchina di prova dedicata. L'avvio della rete è
-rifiutato in questa versione. La presenza dei client e del dispatcher non abilita
-la ricezione Telegram o consultazioni autentiche. Nessun ordine viene inviato.
+## Installazione isolata
 
-## Installazione
+Su un host dedicato Debian 12 o Ubuntu 24.04 con systemd, predisporre Python 3.12 con venv, pip e sqlite3 con serialize. Il Python di sistema di Debian 12 non soddisfa il requisito. Conservare l'interprete in un percorso leggibile dall'utente di servizio anche con ProtectHome. Usare un checkout pulito e revisionato. Il nome polygun e le directory del servizio devono essere dedicati.
 
-Su Debian 12 predisporre separatamente CPython 3.12 con venv, pip e il supporto
-SQLite per serialize. Su Ubuntu 24.04 predisporre python3.12-venv. L'interprete deve
-essere accessibile all'utente di sistema polygun. Da un checkout revisionato eseguire
+    sudo env PYTHON312=/usr/bin/python3.12 sh scripts/install.sh
+    sudoedit /etc/polygun-bridge/bridge.env
 
-    sudo env PYTHON312=/percorso/python3.12 sh scripts/install.sh
+Adattare il percorso dell'interprete. Il file root 0600 contiene le sole credenziali locali richieste dal modello .env.example. Inserire ID proprietario, dati API personali, token del gestionale e identità verificata del bot PolyGun (username e ID numerico). Il modello ha campi vuoti. Impostare TELEGRAM_SESSION_PATH=/var/lib/polygun-bridge/owner.session, POLYGUN_DB=/var/lib/polygun-bridge/bridge.sqlite e POLYGUN_ENABLE_NETWORK=0. Nessuna credenziale in argomenti, commit, log o issue.
 
-Lo script usa percorsi dedicati in /opt, /etc e /var/lib sotto polygun-bridge,
-installa una nuova release e genera la chiave locale se assente. Non abilita servizio
-o timer. Non eseguire su un'installazione di produzione. Il modello di configurazione
-ha solo campi vuoti. Per una prova del ciclo offline impostare nel file locale
-bridge.env POLYGUN_DB sul percorso /var/lib/polygun-bridge/bridge.sqlite,
-POLYGUN_OWNER_ID su un intero positivo sintetico e POLYGUN_ENABLE_NETWORK a zero.
-Lasciare vuote le credenziali.
+## Fase autentica futura con il proprietario
 
-## Backup e recupero
+A servizio fermo, l'operatore esegue il login interattivo su terminale privato senza registrazione. Il login apre una connessione indipendentemente dal flag del runtime.
 
-Da root sul sistema di prova eseguire `sh scripts/backup.sh`. Le copie cifrate di
-database e configurazione finiscono in una directory snapshot sotto
-/var/backups/polygun-bridge. La retention predefinita è 30 giorni. Conservare una
-copia protetta della chiave separatamente. La sessione Telethon non è inclusa.
-Con servizio fermo, ripristinare in percorsi nuovi e privati usando il comando
-polygun-bridge in /opt/polygun-bridge/current/bin.
+    sudo systemd-run --pty --wait --collect -p User=polygun -p UMask=0077 -p EnvironmentFile=/etc/polygun-bridge/bridge.env /opt/polygun-bridge/current/bin/python -m polygun_bridge.login
 
-    polygun-bridge restore db.sealed /percorso/nuovo.sqlite --key /etc/polygun-bridge/archive.key
-    polygun-bridge unseal-config env.sealed /percorso/nuovo.env --key /etc/polygun-bridge/archive.key
+Inserire telefono, OTP e 2FA solo sul terminale. Proteggere owner.session come una password. Per revocare, fermare il servizio, terminare la sessione dai dispositivi Telegram, ruotare il token tramite BotFather se compromesso, sostituire i valori locali e ripetere l'accesso. Verificare anche la sicurezza degli archivi precedenti.
 
-Verificare proprietario, permessi, database e configurazione prima di sostituire dati.
-Il database ripristinato parte in pausa. Nessun ripristino automatico delle sessioni.
-Il comando `sh scripts/update.sh DATA_DIR BACKUP_DIR` prepara solo una copia cifrata
-del database. La funzione Python di rollback ripristina collegamento e database se
-il controllo di una release fallisce. Non certifica il riavvio di systemd.
+Dopo il collaudo concordato impostare POLYGUN_ENABLE_NETWORK=1 nel file protetto. Attivare solo le unità dedicate.
 
-## Verifica riproducibile
+    sudo systemctl enable --now polygun-bridge.service
+    sudo systemctl status polygun-bridge.service
+    sudo systemctl enable --now polygun-bridge-backup.timer
 
-In un ambiente virtuale Python 3.12 isolato eseguire
+## Comandi privati del gestionale
 
-    python -m pip install . pytest
-    python -m pip check
-    python -m pytest
-    python .github/check_credentials.py
+- /start mostra il menu. /help elenca i comandi. /status, /system e /version mostrano stato e risorse. /restart richiede il riavvio tramite systemd.
+- /sources add ID tipo nome usa ID numerico con segno e nome iniziale senza spazi. Tipi public_group, private_group, public_channel, private_channel, private_chat, bot, saved_messages. Usare /sources rename ID nome, /sources format ID json, /sources off ID, /sources on ID. /sources remove ID revoca logicamente mantenendo lo storico. Usare on per ripristinare.
+- /settings min_disk_mb 512 e /settings min_ram_mb 128 configurano soglie in MiB. /notify elenca le preferenze, /notify duplicate off disabilita un evento.
+- /resume avvia la ricezione, /pause la sospende. /stop e /emergency bloccano localmente. Controllare i pendenti, poi /clear mantiene la pausa fino a /resume. Nessuna cancellazione esterna. Un invio già avvenuto non è revocabile.
+- /history elenca gli ID, /stats i conteggi e /logs i codici. /markets ID consulta un elemento in coda, /markets URL un link diretto. /markets, /balance, /portfolio e /orders richiedono la dashboard PolyGun già visibile. Leggere i risultati nella chat originale. In caso di timeout verificare manualmente prima di ogni nuova consultazione.
 
-La verifica delle credenziali richiede la cronologia Git completa. Consultare
-SECURITY.md prima di pubblicare. Nessuna prova richiede token o account reali.
+## Manutenzione locale come root
+
+    sh /opt/polygun-bridge/backup.sh
+    cd /var/backups/polygun-bridge
+    ls -ld snapshot-*
+
+Il timer usa RETENTION_DAYS=30 modificabile con un override systemd. Custodire separatamente una copia sicura di /etc/polygun-bridge/archive.key. Senza chiave non esiste recupero. Le sessioni non sono archiviate. Per provare un ripristino impostare SNAP al percorso dello snapshot scelto e lavorare come root in una directory privata nuova.
+
+    umask 077
+    cli=/opt/polygun-bridge/current/bin/polygun-bridge
+    key=/etc/polygun-bridge/archive.key
+    "$cli" restore "$SNAP/db.sealed" ./restored.sqlite --key "$key"
+    "$cli" unseal-config "$SNAP/env.sealed" ./restored.env --key "$key"
+
+Le destinazioni devono essere assenti. Prima di sostituire i dati fermare servizio e timer, creare un backup preventivo, verificare integrità e assenza di journal attivi. Controllare la configurazione ripristinata e disabilitare la rete. Installare il DB come polygun e la configurazione come root con modo 0600. Verificare la pausa prima di riattivare. Non ripristinare token revocati.
+
+Dalla versione con layout current, usare sh scripts/update.sh SHA_COMPLETO come root da un checkout dedicato, nuovo e revisionato, senza file estranei. Il controllo offline avviene a servizio fermo. In caso di errore verificare collegamento current, archivio .sealed e stato SQLite prima di avviare manualmente. Il servizio deve essere già attivo. Il rollback copre eccezioni della migrazione, avvio fallito e mancato stato attivo dopo tre secondi. Il ripristino sospende la coda e lascia il DB in pausa. Errori di arresto, guasti tardivi, interruzioni improvvise e aggiornamenti delle unità richiedono intervento manuale.
+
+Il comando precedente `sh scripts/update.sh DATA_DIR BACKUP_DIR` rimane disponibile solo per la copia cifrata. Con rete a zero il processo esegue il ciclo locale. Lasciando il flag vuoto termina senza avviare i client. Usare esclusivamente il servizio dedicato, evitando processi concorrenti sulla stessa sessione.
+
+## Disinstallazione conservativa
+
+Eseguire un backup prima di procedere. Come root eseguire `sh scripts/uninstall.sh --keep-data` dal checkout. Le unità vengono arrestate e rimosse e la directory delle release viene spostata sotto /opt in una directory privata. Sono conservati utente, chiave, configurazione, sessione, archivi e dati. Revocare personalmente la sessione Telegram se il servizio viene dismesso.

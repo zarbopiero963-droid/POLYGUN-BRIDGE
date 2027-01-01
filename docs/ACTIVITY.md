@@ -1,3 +1,5 @@
+> Registro storico offline. Per il runtime consultare OPERATIONS.md e LIMITATIONS.md.
+
 # Activity log
 
 | ID | Requirement | State |

@@ -1,17 +1,20 @@
-# Limiti della base offline
+# Manuale tecnico e limiti
 
-Il ramo originario non conteneva i test, il parser e il router citati nei resoconti
-iniziali. La suite riproducibile è in tests/test_offline_base.py e
-tests/test_offline_interfaces.py. I risultati storici su Python 3.10 non costituiscono
-una certificazione. Il workflow applicativo installa il progetto su CPython 3.12.
+Il runtime richiede attivazione locale. Telethon riceve eventi e Aiogram gestisce il proprietario esclusivamente in privato. Il database SQLite locale contiene messaggi in chiaro. Usare un volume protetto e autorizzare solo fonti pertinenti. La transazione di intake serializza il controllo e la registrazione. Per fonte, stesso ID o stesso contenuto comportano scarto anche a distanza di tempo. Messaggi con più URL o oltre un'ora vengono sospesi. Il parser conserva campi JSON piatti e righe chiave-valore. L'accettazione indica un link consultabile, senza attestare la correttezza semantica del pronostico.
 
-* Il ciclo offline mantiene la pausa e l'arresto di emergenza. Il login Telethon,
-  la ricezione, il polling Aiogram e le consultazioni reali restano fuori ambito.
-* Il trasporto di prova e il ricevitore in memoria sono confinati ai test.
-* Il parser verifica URL, formato, valori e ambiguità comuni. Non certifica formati
-  reali, condizioni economiche o interpretazione di messaggi arbitrari.
-* Le modifiche ai contratti di identità e permessi della PR 16 sono separate.
-* Il ripristino richiede una chiave esterna e usa una destinazione nuova.
-  Restano da verificare ripristino operativo, riavvio systemd, continuità H24 e carico.
-* La policy della PR 1 richiede assegnazioni vuote anche nelle versioni storiche
-  di .env.example. La scansione completa è un requisito di integrazione.
+Una richiesta informativa per volta, timeout complessivo 25 secondi, attesa FloodWait del lettore persistente in SQLite, riconnessioni Telethon limitate. Il gestionale non inoltra il corpo delle risposte. La corrispondenza dei pulsanti è restrittiva, senza euristiche sulle emoji. Un messaggio dello stesso bot può essere estraneo alla richiesta. Lo stato received non certifica la risposta. Mancano correlazione robusta con le modifiche, estrazione di prezzi e saldi, verifica H24 e copertura completa degli eventi. Nessuna API sviluppatori, conferma di ordine o modalità PAPER.
+
+## Fonti economiche
+
+[Indice PolyGun](https://polygun.gitbook.io/polygun-docs/llms.txt), Quick Start, FAQ, Navigating, Buying Positions, Trading Mode, Trade Threshold, Wallet, Managing your Portfolio, [Dynamic Fees](https://polygun.gitbook.io/polygun-docs/telegram-bot-user-guide/dynamic-fees) e [Slippage Tolerance](https://polygun.gitbook.io/polygun-docs/telegram-bot-user-guide/copy-trading/slippage-tolerance).
+
+Secondo lo scenario del supporto in #3 il minimo è 1,10 USD, la commissione standard è 1% in acquisto e vendita e quella di acquisto può scendere allo 0,5% sopra 0,90 USD per share. A 0,90 resta l'1%. Nessun arrotondamento monetario. La documentazione pubblica descrive una curva dinamica senza formula completa. support_fee modella solo lo scenario del supporto. Restano da quantificare costi Polymarket e rete. La profondità del book determina lo slippage. La tolleranza massima configurabile riguarda solo copy trading. Nessun riscontro su fondi reali.
+
+## Riproduzione
+
+    python3.12 -m venv .venv
+    .venv/bin/python -m pip install . pytest
+    .venv/bin/python -m pip check
+    .venv/bin/python -m pytest
+
+Su da399ca sono stati installati pacchetti da wheel locali nei container python:3.12-slim-bookworm e ubuntu:24.04 con python3.12-venv. systemctl daemon-reload era simulato. Verificati pip check, backup manuale, proprietari, modi 0600 e uscita network_disabled come polygun. Nessun boot reale. L'archivio Fernet richiede memoria proporzionale al DB. Lo schema 2 aggiunge indici. Il ripristino ammette la versione corrente. La chiave sullo stesso host non protegge da compromissione root.

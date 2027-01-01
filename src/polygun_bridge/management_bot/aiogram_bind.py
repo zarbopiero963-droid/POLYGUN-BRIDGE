@@ -51,13 +51,24 @@ def build_dispatcher(router, token, reader=None):
             and abs((datetime.now(UTC) - message.date).total_seconds()) > 120
         ):
             return
+        event = None
         if text.split()[:1] and text.split()[0] in INFO:
             try:
                 result = await reader.consult(actor, text)
+                event = "polygun_reply"
+            except TimeoutError:
+                event = "timeout"
+                result = "Tempo scaduto. Verifica la chat PolyGun."
             except Exception:  # noqa: BLE001 - never disclose adapter errors in chat
                 result = "Consultazione non confermata. Controlla la chat PolyGun."
         else:
             result = router.handle(actor, text)
+            if text in ("/stop", "/emergency"):
+                event = "emergency_stop"
+            elif text == "/restart":
+                event = "restart"
+        if event and getattr(router, "notify", None):
+            await router.notify(event)
         await message.answer(result[:4000], reply_markup=menu)
         if router.restart:
             await dispatcher.stop_polling()
