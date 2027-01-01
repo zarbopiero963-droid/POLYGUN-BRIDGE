@@ -1,12 +1,20 @@
+import re
 import sqlite3
 from dataclasses import asdict
 
+from polygun_bridge.mapping import READ_KINDS
 from polygun_bridge.monitoring.host import snapshot
 from polygun_bridge.notifications.prefs import EVENTS, NotificationPrefs
 from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {
+    "Provider": "/providers",
+    "Capacità": "/capabilities",
+    "Connessioni": "/connections",
+    "Backup e ripristino": "/backup",
+    "Aggiornamenti": "/updates",
+    "Dashboard": "/status",
     "🟢 Avvia servizio": "/resume",
     "🔴 Arresta servizio": "/stop",
     "📡 Fonti Telegram": "/sources",
@@ -23,11 +31,10 @@ MENU = {
     "🔄 Riavvia servizio": "/restart",
     "ℹ️ Informazioni": "/version",
 }
-INFO = {"/balance", "/portfolio", "/orders", "/markets"}
+INFO = frozenset(READ_KINDS)
 COMMANDS = tuple(MENU.values()) + (
     "/start",
     "/help",
-    "/status",
     "/logs",
     "/pause",
     "/clear",
@@ -42,6 +49,7 @@ class ManagementRouter:
         self.sources = SourceRegistry(self.db)
         self.prefs = NotificationPrefs(self.db)
         self.restart = False
+        self.registry = None
         self.connected = lambda: False
 
     def handle(self, actor, text):
@@ -53,7 +61,34 @@ class ManagementRouter:
         cmd, *args = parts
         try:
             if cmd in ("/start", "/help"):
-                return " ".join(COMMANDS)
+                return " ".join(
+                    cmd
+                    for cmd in COMMANDS
+                    if cmd not in INFO
+                    or (self.registry and cmd in self.registry.actions())
+                )
+            if cmd == "/capabilities":
+                if (
+                    not self.registry
+                    or self.registry.selected not in self.registry.slots
+                ):
+                    return "Nessun provider selezionato"
+                m = self.registry.slots[self.registry.selected].adapter.manifest
+                return "\n".join(
+                    [m.name]
+                    + [
+                        f"{key} — {cap.state.value} ({', '.join(e.value for e in cap.evidence)})"
+                        for key, cap in m.capabilities.items()
+                    ]
+                )
+            if cmd in ("/providers", "/connections"):
+                if not self.registry:
+                    return "Nessun provider"
+                return self.registry.control(actor, args if cmd == "/providers" else [])
+            if cmd in ("/backup", "/updates"):
+                return (
+                    "Manutenzione locale riservata al titolare. Vedi docs/OPERATIONS.md"
+                )
             if cmd == "/version":
                 return s.status()["version"]
             if cmd == "/system":
@@ -67,6 +102,8 @@ class ManagementRouter:
                 )
             if cmd == "/pause":
                 s.pause(actor)
+                if self.registry:
+                    self.registry.cancel()
             elif cmd == "/resume":
                 s.resume(actor)
             elif cmd == "/clear":
@@ -74,6 +111,8 @@ class ManagementRouter:
             elif cmd == "/restart":
                 self.restart = True
             elif cmd in ("/stop", "/emergency"):
+                if self.registry:
+                    self.registry.cancel()
                 return f"Arresto locale. Pendenti {s.emergency_stop(actor, 'owner_stop')}. Ordini esterni invariati."
             elif cmd == "/security":
                 return "Solo proprietario. /stop blocca, /clear sblocca in pausa, /resume riprende."
@@ -96,6 +135,19 @@ class ManagementRouter:
                 return "/notify EVENTO on|off\n" + "\n".join(
                     f"{k} {self.prefs.enabled(k)}" for k in EVENTS
                 )
+            elif cmd == "/history" and self.registry and self.registry.selected:
+                rows = self.db.execute(
+                    "SELECT id,action,request_id,state,retry_of FROM consultations WHERE provider=? AND account=? ORDER BY id DESC LIMIT 20",
+                    self.registry.scope(self.registry.selected),
+                )
+                queue = self.db.execute(
+                    "SELECT id,state FROM requests r WHERE state='queued' AND NOT EXISTS (SELECT 1 FROM consultations c WHERE c.provider=? AND c.account=? AND c.request_id=r.id) ORDER BY id DESC LIMIT 20",
+                    self.registry.scope(self.registry.selected),
+                )
+                return (
+                    "ID, azione, segnale, stato, tentativo precedente. "
+                    "Verifica la chat prima di /retry ID per un tentativo sospeso o incerto.\n"
+                ) + "\n".join(str(tuple(r)) for r in [*rows, *queue])
             elif cmd in ("/history", "/logs", "/stats"):
                 sql = {
                     "/history": "SELECT id,state,created_at FROM requests ORDER BY id DESC LIMIT 20",
@@ -131,7 +183,11 @@ class ManagementRouter:
                 r.add(ident, kind, name)
             elif op == "rename" and rest:
                 r.rename(ident, " ".join(rest))
-            elif op == "format" and rest in (["auto"], ["json"], ["text"]):
+            elif (
+                op == "format"
+                and len(rest) == 1
+                and re.fullmatch(r"auto|text|json(?::[a-zA-Z_]{1,40})?", rest[0])
+            ):
                 r.set_format(ident, rest[0])
             elif op == "remove":
                 r.remove(ident)

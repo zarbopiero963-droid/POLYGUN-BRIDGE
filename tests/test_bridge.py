@@ -61,7 +61,9 @@ def test_url(url):
     ],
 )
 def test_invalid(body):
-    assert parse_message(body).status != "accepted"
+    from polygun_bridge.polygun.fees import MIN_ORDER_USD
+
+    assert parse_message(body, minimum=MIN_ORDER_USD).status != "accepted"
 
 
 def test_json():
@@ -214,11 +216,15 @@ def test_fees():
 
 def test_migration(router):
     db = router.db
-    db.execute("DELETE FROM schema_migrations WHERE version=2")
+    db.execute("DELETE FROM schema_migrations WHERE version>=3")
+    db.execute("DROP TRIGGER source_audit")
+    db.execute("DROP TRIGGER notification_audit")
+    for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
+        db.execute("DROP TABLE " + table)
     db.commit()
     db.migrate()
     db.migrate()
-    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 2
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 4
     assert router.sources.is_authorized("-42")
 
 

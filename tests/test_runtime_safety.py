@@ -163,3 +163,97 @@ def test_disconnect_releases_polling(router, client, monkeypatch):
     bot.send_message.assert_any_await(1, "telegram_disconnect")
     bot.session.close.assert_awaited_once()
     client.disconnect.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "case", ["valid", "timeout", "uncorrelated", "revoked", "minimum"]
+)
+def test_scoped_polygun_read(router, client, case):
+    from polygun_bridge.polygun.navigation import VERIFIED
+    from polygun_bridge.providers import configured
+
+    assert not VERIFIED
+    registry = configured(
+        client,
+        router.service,
+        {"POLYGUN_BOT_USERNAME": "provider", "POLYGUN_BOT_ID": "7"},
+    )
+    router.registry = registry
+    router.handle(1, "/sources add -42 public_group feed")
+    Intake(router.db, router.sources).accept(
+        source_telegram_id="-42",
+        telegram_message_id=5,
+        body=("amount: 1\n" if case == "minimum" else "")
+        + "https://polymarket.com/event/test",
+    )
+    context = client.conversation.return_value
+    conv = context.__aenter__.return_value
+    if case == "revoked":
+
+        async def revoke():
+            router.handle(1, "/sources off -42")
+            return conv
+
+        context.__aenter__.side_effect = revoke
+    conv.send_message = AsyncMock(return_value=NS(id=2))
+    conv.get_response = AsyncMock(
+        return_value=NS(
+            id=3,
+            chat_id=7,
+            sender_id=7,
+            out=False,
+            raw_text="offline",
+            reply_to_msg_id=None if case == "uncorrelated" else 2,
+        )
+    )
+    if case == "timeout":
+        conv.get_response.side_effect = TimeoutError
+
+    async def simulate():
+        await registry.start()
+        assert registry.actions() == {"/markets"} and not registry.actions(buttons=True)
+        for text in (
+            "/orders",
+            "/balance",
+            "/portfolio",
+            "/withdraw",
+            "/transfer",
+            "/export",
+        ):
+            with pytest.raises(PermissionError):
+                await registry.consult(1, text)
+        with pytest.raises(ValueError):
+            await registry.consult(1, "/markets")
+        with pytest.raises(PermissionError):
+            await registry.consult(9, "/markets 1")
+        if case == "valid":
+            assert "correlata" in await registry.consult(1, "/markets 1")
+        else:
+            with pytest.raises(
+                {
+                    "timeout": TimeoutError,
+                    "uncorrelated": MenuMismatch,
+                    "revoked": PermissionError,
+                    "minimum": ValueError,
+                }[case]
+            ):
+                await registry.consult(1, "/markets 1")
+        await registry.shutdown()
+
+    asyncio.run(simulate())
+    if case in ("minimum", "revoked"):
+        conv.send_message.assert_not_awaited()
+    else:
+        conv.send_message.assert_awaited_once()
+    assert not router.db.execute("SELECT 1 FROM polygun_responses").fetchone()
+    row = router.db.execute(
+        "SELECT provider,account,state FROM consultations"
+    ).fetchone()
+    if case == "minimum":
+        assert row is None
+    else:
+        assert tuple(row) == (
+            "polygun",
+            "1",
+            "correlated" if case == "valid" else "suspended",
+        )

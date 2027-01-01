@@ -12,7 +12,7 @@ from .database.store import Database
 from .management_bot.aiogram_bind import build_dispatcher
 from .management_bot.commands import ManagementRouter
 from .monitoring.host import snapshot
-from .polygun.live import Reader
+from .providers import configured
 from .queue.intake import Intake
 from .security.access import assert_owner
 from .telegram.receiver import build_telethon_client
@@ -21,6 +21,14 @@ from .telegram.wiring import assert_session_private, network_allowed
 
 def boot(db, owner):
     assert_owner(owner, owner)
+    with db._conn:
+        db.execute(
+            "INSERT OR IGNORE INTO settings(key,value) VALUES('telegram_owner',?)",
+            (str(owner),),
+        )
+        if db.get_setting("telegram_owner") != str(owner):
+            raise PermissionError
+        db.execute("UPDATE consultations SET state='suspended' WHERE state='pending'")
     db.execute(
         "UPDATE requests SET state='suspended' WHERE state IN ('uncertain','in_progress')"
     )
@@ -53,15 +61,8 @@ def client_from_env():
 
 async def run(router):
     owner = router.service.owner_id
-    expected = positive_id("POLYGUN_BOT_ID")
-    username = os.environ["POLYGUN_BOT_USERNAME"].removeprefix("@")
-    if (
-        not username
-        or not username.isascii()
-        or not username.replace("_", "").isalnum()
-    ):
-        raise PermissionError
     client = client_from_env()
+    registry = None
     try:
         async with asyncio.timeout(45):
             await client.connect()
@@ -71,19 +72,14 @@ async def run(router):
             assert_owner(me.id, owner)
             if getattr(me, "bot", False):
                 raise PermissionError
-            peer = await client.get_entity("@" + username)
-        if (
-            not peer.bot
-            or type(peer.id) is not int
-            or peer.id != expected
-            or peer.id == owner
-            or peer.username.casefold() != username.casefold()
-        ):
-            raise PermissionError
+        registry = configured(client, router.service, os.environ)
+        router.registry = registry
+        await registry.start()
+        peers = registry.peer_ids
         bot, dp = build_dispatcher(
             router,
             os.environ["MANAGEMENT_BOT_TOKEN"],
-            Reader(client, peer, router.service),
+            registry,
         )
         router.connected = client.is_connected
         intake = Intake(router.db, router.sources)
@@ -117,8 +113,8 @@ async def run(router):
                 return
             chat = str(event.chat_id)
             if (
-                getattr(event, "sender_id", None) in (peer.id, bot.id, 777000)
-                or event.chat_id in (peer.id, bot.id, 777000)
+                getattr(event, "sender_id", None) in peers | {bot.id, 777000}
+                or event.chat_id in peers | {bot.id, 777000}
                 or (event.out and event.chat_id != owner)
                 or not router.sources.is_authorized(chat)
             ):
@@ -142,7 +138,7 @@ async def run(router):
             )
 
         try:
-            if bot.id in (peer.id, owner):
+            if bot.id in peers | {owner}:
                 raise PermissionError
             await notify("service_start")
             watchdog = asyncio.create_task(monitor())
@@ -160,6 +156,7 @@ async def run(router):
                 await poll
                 return router.restart
             finally:
+                registry.cancel()
                 watchdog.cancel()
                 poll.cancel()
                 await asyncio.gather(poll, watchdog, return_exceptions=True)
@@ -167,7 +164,11 @@ async def run(router):
         finally:
             await bot.session.close()
     finally:
-        await client.disconnect()
+        try:
+            if registry:
+                await registry.shutdown()
+        finally:
+            await client.disconnect()
 
 
 def main():

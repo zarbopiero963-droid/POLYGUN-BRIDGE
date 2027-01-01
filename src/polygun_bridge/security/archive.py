@@ -10,7 +10,7 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet
 
-from ..database.store import SCHEMA_VERSION, create_schema_reference
+from ..database.store import SCHEMA_VERSION, create_schema_reference, migrate_providers
 from .access import read_private, require_private_file
 
 
@@ -69,15 +69,21 @@ def _schema(db):
 
 def _validate_bridge(db):
     # Reject foreign tables even if someone ran init-db on a Telethon session.
-    with closing(sqlite3.connect(":memory:")) as reference:
-        create_schema_reference(reference)
-        if _schema(db) != _schema(reference):
-            raise ValueError("unexpected bridge schema")
+    schema = _schema(db)
+    if not any(row[:2] == ("table", "schema_migrations") for row in schema):
+        raise ValueError("missing migration history")
     versions = db.execute(
         "SELECT version FROM schema_migrations ORDER BY version"
     ).fetchall()
-    if versions != [(i,) for i in range(1, SCHEMA_VERSION + 1)]:
+    version = len(versions)
+    if version not in (2, 3, SCHEMA_VERSION) or versions != [
+        (i,) for i in range(1, version + 1)
+    ]:
         raise ValueError("invalid bridge migration history")
+    with closing(sqlite3.connect(":memory:")) as reference:
+        create_schema_reference(reference, version)
+        if schema != _schema(reference):
+            raise ValueError("unexpected bridge schema")
     if db.execute("SELECT id FROM service_state").fetchall() != [(1,)]:
         raise ValueError("missing bridge state")
     if (
@@ -85,6 +91,7 @@ def _validate_bridge(db):
         or db.execute("PRAGMA foreign_key_check").fetchone()
     ):
         raise ValueError("inconsistent bridge database")
+    return version
 
 
 def backup(source, target, key):
@@ -135,16 +142,15 @@ def restore(source, target, key, replace=False):
         db = sqlite3.connect(staged)
         try:
             db.execute("PRAGMA trusted_schema=OFF")
-            if (
-                db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
-                or db.execute("PRAGMA foreign_key_check").fetchone()
-            ):
-                raise ValueError
-            if (
-                db.execute("SELECT max(version) FROM schema_migrations").fetchone()[0]
-                != SCHEMA_VERSION
-            ):
-                raise ValueError
+            db.execute("PRAGMA foreign_keys=ON")
+            version = _validate_bridge(db)
+            if version < SCHEMA_VERSION:
+                migrate_providers(db, version)
+                _validate_bridge(db)
+            db.execute(
+                "UPDATE consultations SET state='suspended' WHERE state='pending'"
+            )
+            db.execute("UPDATE provider_accounts SET paused=1")
             db.execute(
                 "UPDATE requests SET state='suspended' WHERE state IN ('queued','uncertain','in_progress')"
             )

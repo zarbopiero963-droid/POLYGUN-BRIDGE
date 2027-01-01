@@ -686,3 +686,30 @@ R30.02 | 30 | Non è un prodotto ufficiale di PolyGun, Telegram o Polymarket e n
 R30.03 | 30 | Il software non custodisce fondi e non fornisce consulenza finanziaria. | README.md | — | — | documentato | lettura | responsabilità personale | D
 R30.04 | 30 | L'utilizzatore è responsabile delle proprie credenziali, delle proprie decisioni e del rispetto delle condizioni applicabili. | README.md | — | — | documentato | lettura | responsabilità personale | D
 R30.05 | 30 | Le funzionalità descritte rappresentano obiettivi progettuali fino al completamento dei relativi test. | README.md | — | — | documentato | lettura | responsabilità personale | D
+
+## Estensione universale · issue #7
+
+Le righe U aggiornano le sezioni originali senza sostituire i requisiti precedenti. Test in tests/test_universal.py salvo indicazioni diverse.
+
+ID | Mandato § | Requisito | File | Test | PR | Implementazione | Verifica | Limite | Residuo
+---|---|---|---|---|---|---|---|---|---
+U01 | 2,5 | Registro e contratti indipendenti | providers/base.py, providers/registry.py | isolation | #8 | implementato | sintetica | processo comune | E
+U02 | 3 | Identità, versioni, evidenze, limitazioni e stato | providers/base.py | version_and_kind | #8 | implementato | sintetica | date autentiche assenti | C
+U03 | 3 | Fonti autorizzate e alias JSON | parsers/messages.py | custom_source | #8 | parziale | sintetica | alias URL | B
+U04 | 3 | Eventi, mercati ed esiti | models.py | schema, precision | #8 | modelli | sintetica | dati reali mancanti | C
+U05 | 3 | Importi originali, precisione, commissioni e slippage | models.py, mapping.py | precision, floor | #8 | modelli | sintetica | costi effettivi | D
+U06 | 3 | Saldi, posizioni, ordini, PnL e storico | models.py | account | #8 | modelli | sintetica | estrazione reale | C
+U07 | 3 | Menu, errori e risposte mancanti | mapping.py, polygun/live.py | menu_changes, isolation | #8 | parziale | sintetica | modifiche reali | C
+U08 | 4 | Cinque stati e quattro origini delle prove | providers/base.py | guards | #8 | implementato | parziale | nessuna prova autentica | C
+U09 | 5 | PolyCopy inattivo | providers/polycopy.py | guards | #8 | disattivato | sintetica | supporto in attesa | C
+U10 | 6 | Configurazione, account e audit | runtime.py, database/v3.py | owner_binding, restore | #8 | parziale | sintetica | un titolare per installazione | B
+U11 | 7 | Menu dinamico e gestione provider | management_bot/aiogram_bind.py | guards, test_bridge.py | #8 | parziale | sintetica | manutenzione locale | B
+U12 | 8 | UUID, separazione e deduplicazione | mapping.py, database/v3.py | scopes, dedup_queue | #8 | implementato | sintetica | DB locale | E
+U13 | 8 | Migrazione, backup e ripristino in pausa | security/archive.py | restore, restore_v2 | #8 | implementato | sintetica | VM da provare | E
+U14 | 9 | Timeout, arresto individuale e globale | providers/registry.py | isolation, stop_inflight, guards | #8 | parziale | sintetica | sessione comune | B/E
+U15 | 10–14 | Guida di estensione e continuità | docs/PROVIDER_INTEGRATION_GUIDE.md | test_universal.py | #8 | documentato | sintetica | revisione indipendente | E
+U16 | 3 | Dimensioni della selezione per #20 | models.py | issue20_dimensions, bad_line | #8 | modello | sintetica | parser semantico assente | B/C
+U17 | 7,9 | Visibilità e riconnessione Aiogram | management_bot/aiogram_bind.py | aiogram_reconnect_and_keyboard | #8 | collegato | sintetica | nessuna sessione autentica | B
+U18 | 8,9 | Revoca e correlazione per provider | providers/registry.py | test_runtime_safety.py test_scoped_polygun_read | #8 | collegato | sintetica | callback reali assenti | C
+U19 | 8 | Recupero manuale e storico dei tentativi | database/v4.py, providers/registry.py | test_provider_recovery.py | #22 | collegato | sintetica | singola istanza | B/E
+U20 | 9 | Riattivazione, cancellazione e chiusura isolata | providers/registry.py, providers/polygun.py | test_provider_recovery.py | #22 | collegato | sintetica | cancellazione cooperativa | B/E
