@@ -110,7 +110,7 @@ def test_edited_dashboard(router, monkeypatch, reviewed_read):
     client.get_entity = AsyncMock(return_value=NS(id=7, username="synthetic", bot=True))
     buttons = [
         NS(data=t.encode(), button=NS(), text=t, click=AsyncMock())
-        for t in ("Portfolio", "Wallet", "Limit Orders", "Search Markets")
+        for t in navigation.OBSERVED
     ]
     anchor = NS(
         out=False,
@@ -130,7 +130,7 @@ def test_edited_dashboard(router, monkeypatch, reviewed_read):
         edited.edit_date = datetime.now(UTC)
         await handler(NS(id=4, chat_id=7, message=edited))
 
-    buttons[1].click.side_effect = click
+    buttons[3].click.side_effect = click
 
     async def pending(*args):
         await asyncio.sleep(10)
@@ -225,6 +225,7 @@ def test_market_list():
 
 def test_direct_reply_rejected(router):
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     conv = client.conversation.return_value.__aenter__.return_value
     conv.send_message = AsyncMock(return_value=NS(id=1))
     conv.get_response = AsyncMock(
@@ -261,6 +262,7 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
     router.handle(1, "/sources add -42 public_channel demo")
     handlers = []
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     client.connect = AsyncMock()
     client.disconnect = AsyncMock()
     client.is_connected.return_value = True
@@ -474,6 +476,7 @@ def test_notification_retry_persistent(router):
 @pytest.mark.parametrize("case", ["unreferenced", "multiple", "other"])
 def test_market_correlation(router, case):
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     conv = client.conversation.return_value.__aenter__.return_value
     conv.send_message = AsyncMock(return_value=NS(id=2))
     link = {"unreferenced": URL, "multiple": URL + " " + URL + "2", "other": URL + "2"}[
@@ -558,5 +561,82 @@ def test_recent_balance_dispatcher(router, monkeypatch):
         finally:
             await reg.shutdown()
             await bot.session.close()
+
+    asyncio.run(simulate())
+
+
+def test_notification_retry(router, monkeypatch):
+    import time
+
+    from aiogram.exceptions import TelegramRetryAfter
+    from aiogram.methods import SendMessage
+
+    limited = TelegramRetryAfter(
+        method=SendMessage(chat_id=1, text="test"), message="wait", retry_after=5
+    )
+    bot = NS(send_message=AsyncMock(side_effect=[limited, None]))
+
+    async def run():
+        delivery = Delivery(bot, 1, router.prefs)
+        await delivery("timeout")
+        await delivery("timeout")
+        await delivery("emergency_stop")
+        after_restart = Delivery(bot, 1, router.prefs)
+        await after_restart.flush()
+        assert bot.send_message.await_count == 1
+        router.prefs.set_enabled("timeout", False)
+        now = time.time() + 6
+        monkeypatch.setattr(time, "time", lambda: now)
+        await after_restart.flush()
+        await after_restart.flush()
+        assert bot.send_message.await_count == 2
+        assert bot.send_message.await_args.args == (1, "emergency_stop")
+        assert not Delivery(bot, 1, router.prefs).pending
+
+    asyncio.run(run())
+
+
+def test_uncertain_notification(router):
+    bot = NS(send_message=AsyncMock(side_effect=TimeoutError))
+    delivery = Delivery(bot, 1, router.prefs)
+    asyncio.run(delivery("restart"))
+    asyncio.run(delivery.flush())
+    bot.send_message.assert_awaited_once()
+    assert not delivery.pending
+
+
+@pytest.mark.parametrize(
+    "forbidden", ["Withdrawal", "Reveal Private Key", "Export Seed Phrase"]
+)
+def test_unsafe_context(router, forbidden):
+    client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[message(forbidden)])
+    conv = client.conversation.return_value.__aenter__.return_value
+    with pytest.raises(MenuMismatch):
+        asyncio.run(
+            Reader(client, NS(id=7), router.service).consult(1, "/markets " + URL)
+        )
+    conv.send_message.assert_not_called()
+
+
+def test_legacy_notification_wait(router, monkeypatch):
+    import time
+
+    until = time.time() + 300
+    router.db.set_setting("notifications/until/1", str(until))
+    bot = NS(send_message=AsyncMock())
+
+    async def simulate():
+        delivery = Delivery(bot, 1, router.prefs)
+        await delivery("keyboard_changed")
+        await delivery("keyboard_changed")
+        bot.send_message.assert_not_awaited()
+        restarted = Delivery(bot, 1, router.prefs)
+        monkeypatch.setattr(time, "time", lambda: until + 1)
+        assert await restarted.flush() == "keyboard_changed"
+        await restarted.flush()
+        bot.send_message.assert_awaited_once_with(
+            1, "keyboard_changed", protect_content=True
+        )
 
     asyncio.run(simulate())

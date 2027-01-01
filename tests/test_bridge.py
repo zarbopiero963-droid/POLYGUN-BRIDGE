@@ -173,6 +173,7 @@ def test_update(tmp_path, fail):
 def test_consult(router, failure):
     accept(router)
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     conv = client.conversation.return_value.__aenter__.return_value
     conv.send_message = AsyncMock(return_value=NS(id=2))
     conv.get_response = AsyncMock(

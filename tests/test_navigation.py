@@ -244,6 +244,7 @@ def test_ambiguous_url_suspended(router, fields):
         body="https://polymarket.com/event/test",
     )
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     conv = client.conversation.return_value.__aenter__.return_value
     conv.send_message = AsyncMock(return_value=NS(id=2))
     conv.get_response = AsyncMock(return_value=message(**({"id": 3} | fields)))

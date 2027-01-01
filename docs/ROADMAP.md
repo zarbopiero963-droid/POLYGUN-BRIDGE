@@ -45,3 +45,10 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 1. Revisionare migrazione v5, osservazione degli aggiornamenti e paginazione privata.
 2. Verificare con il proprietario le schermate informative effettive e le lingue necessarie. Non esplorare funzioni finanziarie o di esportazione.
 3. Trattare separatamente il recupero dei menu della #17 e la semantica dei segnali della #20. Nessuna selezione economica deriva dalla posizione o dall'etichetta di un pulsante.
+
+## Ricostruzione della #17 dopo la #24
+
+1. Riesaminare il ramo dev/menu-clean su main e2296472. Verificare navigazione privata, revisioni v5 con impronte HMAC e ripresa delle connessioni. La #17 originale resta aperta fino all'approvazione e ai controlli successivi al merge.
+2. Affrontare separatamente la #20 con dizionario verificato, configurazioni per fonte e controlli di ambiguità.
+3. Completare l'audit funzionale delle 30 sezioni. La verifica automatica confronta titoli e testo dei requisiti con la matrice, senza attestare l'implementazione di ogni voce.
+4. Organizzare con il proprietario installazione, autenticazione, verifiche informative Telegram e PolyGun, systemd reale e continuità H24.

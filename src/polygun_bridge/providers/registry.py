@@ -15,6 +15,7 @@ from ..parsers.messages import valid_market
 from ..security.access import assert_owner
 from ..security.inline import prohibited
 from .base import Adapter, Result, State
+from .recovery import Failure, classify, deadline, mandatory_until
 from .screens import page
 
 
@@ -25,16 +26,20 @@ class Slot:
     connected: bool = False
     task: asyncio.Task | None = None
     denied: bool = False
+    permanent: bool = False
+    mandatory: float = 0
     connecting: asyncio.Task | None = None
     closing: asyncio.Task | None = None
     resources: bool = False
     close_failed: bool = False
+    failures: int = 0
     retry_at: float = 0
     reconnect: asyncio.Task | None = None
 
 
 class Registry:
     def __init__(self, service):
+        self.notify = None
         self.stopped = False
         self.service = service
         self.db = service.db
@@ -78,9 +83,42 @@ class Registry:
                 != manifest
             ):
                 raise ValueError("mapping version conflict")
-        self.slots[m.id] = Slot(adapter, timeout)
+        slot = Slot(adapter, timeout)
+        wait = self.db.get_setting(self._wait_key(m.id))
+        if wait:
+            slot.retry_at, slot.failures = json.loads(wait)
+            slot.retry_at = deadline(slot.retry_at)
+            if type(slot.failures) is not int or slot.failures < 0:
+                raise ValueError("invalid failure count")
+        self._waiting(slot)
+        self.slots[m.id] = slot
         if not self.selected:
             self.selected = m.id
+
+    def _wait_key(self, key):
+        return f"reconnect/{key}/{self.service.owner_id}"
+
+    def _save_wait(self, key, slot):
+        self.db.set_setting(
+            self._wait_key(key), json.dumps([slot.retry_at, slot.failures])
+        )
+
+    async def _report(self, event):
+        if self.notify:
+            await self.notify(event)
+
+    def _schedule(self, key, slot, delay=None):
+        slot.failures += 1
+        slot.retry_at = max(
+            slot.mandatory,
+            time.time() + (delay or min(900, 30 * 2 ** min(slot.failures - 1, 5))),
+        )
+        self._save_wait(key, slot)
+
+    async def _backoff(self, key, slot, delay=None):
+        self._schedule(key, slot, delay)
+        if slot.failures == 1:
+            await self._report("provider_offline")
 
     def scope(self, key):
         return key, str(self.service.owner_id)
@@ -93,11 +131,22 @@ class Registry:
             ).fetchone()[0]
         )
 
-    async def connect(self, key):
+    async def connect(self, key, *, manual=False):
         slot = self.slots[key]
         if slot.closing:
             await asyncio.shield(slot.closing)
         if self.stopped or self.paused(key) or slot.connected or slot.task:
+            return
+        if manual:
+            # Only the local transient delay can be shortened.
+            slot.retry_at = slot.mandatory
+            slot.permanent = slot.denied = False
+        if (
+            slot.permanent
+            or slot.denied
+            or self._waiting(slot)
+            or slot.retry_at > time.time()
+        ):
             return
         if not slot.connecting or slot.connecting.done():
             slot.connecting = asyncio.create_task(self._connect(key, slot))
@@ -119,48 +168,76 @@ class Registry:
         try:
             async with asyncio.timeout(min(slot.timeout, 5)):
                 await slot.adapter.close()
-        except Exception:  # noqa: BLE001 - never disclose adapter exceptions
+        except Exception as exc:  # noqa: BLE001 - never disclose adapter exceptions
             slot.close_failed = True
+            self._waiting(slot, exc)
             logging.getLogger("polygun_bridge").warning("adapter_close_failed")
         else:
             slot.resources = False
             slot.close_failed = False
 
+    def _waiting(self, slot, exc=None):
+        try:
+            limit = mandatory_until(self.db, slot, self.service.owner_id, exc)
+        except Exception as error:  # noqa: BLE001 - faulty deadline source must fail closed
+            slot.connected = False
+            if classify(error) in (Failure.TEMPORARY, Failure.UNKNOWN):
+                self._schedule(slot.adapter.manifest.id, slot)
+            else:
+                slot.permanent = True
+                slot.retry_at = 0
+            return True
+        if limit:
+            slot.retry_at = max(slot.retry_at, limit)
+            slot.connected = False
+            return True
+        return False
+
+    async def _blocked(self, key, slot, kind):
+        slot.denied = kind == Failure.AUTH
+        slot.permanent = not slot.denied
+        slot.retry_at = slot.failures = 0
+        self._save_wait(key, slot)
+        await self._report("auth_error" if slot.denied else "provider_offline")
+
     async def _connect(self, key, slot):
         slot.retry_at = 0
-        slot.denied = False
         for delay in (0, 1, 3):
             await asyncio.sleep(delay)
-            if self.stopped or self.paused(key):
+            if self.stopped or self.paused(key) or self._waiting(slot):
                 return
             if slot.resources:
                 await self._release(slot)
                 if slot.close_failed:
+                    await self._backoff(key, slot)
+                    return
+                if self._waiting(slot):
                     return
             slot.resources = True
             try:
                 async with asyncio.timeout(slot.timeout):
                     await slot.adapter.connect()
-                slot.connected = not (self.paused(key) or self.stopped or slot.closing)
-                return
-            except (ConnectionError, TimeoutError):
+            except Exception as exc:  # noqa: BLE001 - isolate transport errors
+                kind = classify(exc)
+                waiting = self._waiting(slot, exc)
                 await self._release(slot)
-                if slot.close_failed:
+                if kind in (Failure.AUTH, Failure.PERMANENT):
+                    await self._blocked(key, slot, kind)
                     return
-            except PermissionError:
-                slot.denied = True
-                await self._release(slot)
+                if waiting or slot.mandatory:
+                    if slot.mandatory:
+                        await self._report("flood_wait")
+                    return
+                if slot.close_failed or kind == Failure.UNKNOWN:
+                    break
+            else:
+                slot.connected = not (self.paused(key) or self.stopped or slot.closing)
+                if slot.connected and slot.failures:
+                    slot.failures = 0
+                    self._save_wait(key, slot)
+                    await self._report("provider_recovered")
                 return
-            except Exception:  # noqa: BLE001 - isolate a faulty adapter
-                self._defer(slot)
-                await self._release(slot)
-                return
-
-    def _defer(self, slot):
-        deadline = getattr(slot.adapter, "retry_at", lambda: 0)()
-        if deadline > time.time():
-            slot.retry_at = deadline
-            slot.connected = False
+        await self._backoff(key, slot)
 
     def retry_due(self):
         status = self.service.status()
@@ -175,16 +252,16 @@ class Registry:
             if (
                 slot.retry_at
                 and slot.retry_at <= time.time()
+                and not slot.denied
+                and not slot.permanent
                 and not slot.task
                 and not slot.closing
+                and (not slot.reconnect or slot.reconnect.done())
                 and not self.paused(key)
             ):
-                slot.retry_at = 0
-                if not slot.reconnect or slot.reconnect.done():
-                    slot.reconnect = asyncio.create_task(self.connect(key))
+                slot.reconnect = asyncio.create_task(self.connect(key))
 
     def _stop(self, slot):
-        slot.retry_at = 0
         slot.connected = False
         if slot.closing:
             return
@@ -213,7 +290,7 @@ class Registry:
     async def set_enabled(self, actor, key, enabled):
         self.control(actor, ["on" if enabled else "off", key])
         if enabled:
-            await self.connect(key)
+            await self.connect(key, manual=True)
         elif self.slots[key].closing:
             await asyncio.shield(self.slots[key].closing)
         return self.control(actor, [])
@@ -290,6 +367,15 @@ class Registry:
             "/providers select|off|on ID\n"
             + "\n".join(
                 f"{'*' if k == self.selected else '-'} {k} {('chiusura fallita' if s.close_failed else 'pausa' if self.paused(k) else 'connesso' if s.connected else 'offline')}"
+                + (
+                    f" · nuovo tentativo tra {max(0, int(s.retry_at - time.time()))} s"
+                    if s.retry_at and not self.paused(k)
+                    else " · identità rifiutata"
+                    if s.denied
+                    else " · verifica configurazione"
+                    if s.permanent
+                    else ""
+                )
                 for k, s in self.slots.items()
             )
             + ("\nConfigurazione incompleta" if self.unavailable else "")
@@ -355,6 +441,8 @@ class Registry:
         slot = self.slots[key]
         if slot.task or (args and (len(args) != 1 or cmd != "/markets")):
             raise ValueError
+        if self._waiting(slot):
+            raise PermissionError("provider waiting")
         arg = args[0] if args else None
         request = None
         if not arg and slot.adapter.manifest.capabilities[cmd[1:]].requires_argument:
@@ -438,14 +526,23 @@ class Registry:
                 return "\n".join(lines)
             state = "unknown"
             return "Risposta non verificata. Controlla la chat originale."
-        except (ConnectionError, TimeoutError):
-            self._stop(slot)
-            await asyncio.shield(slot.closing)
-            if not self.stopped and not self.paused(key):
-                slot.retry_at = time.time() + 5
-            raise
-        except Exception:
-            self._defer(slot)
+        except Exception as exc:
+            # Reconnect only the transport. Local guard failures and invalid
+            # responses must not trigger authentication resets or replays.
+            kind = classify(exc)
+            if self._waiting(slot, exc):
+                if slot.mandatory:
+                    await self._report("flood_wait")
+            elif kind == Failure.TEMPORARY or (
+                kind == Failure.AUTH and not isinstance(exc, PermissionError)
+            ):
+                self._stop(slot)
+                await asyncio.shield(slot.closing)
+                if not self.stopped and not self.paused(key):
+                    if kind == Failure.AUTH:
+                        await self._blocked(key, slot, kind)
+                    else:
+                        await self._backoff(key, slot, 5)
             raise
         finally:
             slot.task = None
@@ -474,7 +571,8 @@ class Registry:
             catalog = getattr(slot.adapter, "catalog", None)
             if catalog:
                 try:
-                    catalog.observe(message)
+                    if catalog.observe(message):
+                        return catalog.event
                 except (ValueError, TypeError, AttributeError, OverflowError):
                     with self.db._conn:
                         self.db.execute(

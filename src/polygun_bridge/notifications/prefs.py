@@ -23,6 +23,11 @@ EVENTS = (
     "vps_resources",
     "update_available",
     "emergency_stop",
+    "provider_offline",
+    "provider_recovered",
+    "flood_wait",
+    "keyboard_changed",
+    "menu_ambiguous",
 )
 
 

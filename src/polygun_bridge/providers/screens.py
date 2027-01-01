@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from ..security.inline import Category, describe, plain
+from ..security.inline import Category, describe, input_prompt, plain
 from ..security.observations import observation_key, tag
 
 
@@ -19,12 +19,13 @@ class Catalog:
 
     def menu(self, screen):
         row = self.db.execute(
-            "SELECT menu FROM screens WHERE id=? AND provider=? AND account=? AND mapping=?",
+            "SELECT menu FROM screens WHERE shape='keyboard' AND id=? AND provider=? AND account=? AND mapping=?",
             (screen, *self.scope, self.manifest.mapping),
         ).fetchone()
         return row[0] if row else "unclassified"
 
     def observe(self, message, *, keyboards=None, parent=None):
+        self.event = None
         if (
             type(message.id) is not int
             or message.id <= 0
@@ -41,7 +42,7 @@ class Catalog:
             keyboards = [getattr(message, "buttons", None) or []]
         params = (*self.scope, message.id)
         controls = {}
-        labels = set()
+        labels = []
         for k, keyboard in enumerate(keyboards):
             for r, row in enumerate(keyboard):
                 for c, button in enumerate(row):
@@ -49,7 +50,7 @@ class Catalog:
                         button, self.rules, fingerprint=self._target
                     )
                     if label:
-                        labels.add(plain(label))
+                        labels.append(plain(label))
                     pos = (k, r, c)
                     # Unknown labels participate in change detection only.
                     identity = button.text if category != Category.DENY else None
@@ -62,16 +63,19 @@ class Catalog:
         matches = [
             name
             for name, required in self.manifest.menus.items()
-            if required and set(required) <= labels
+            if required and set(required) <= set(labels)
         ]
-        menu = matches[0] if len(matches) == 1 else "unclassified"
-        markup = getattr(message, "reply_markup", None)
+        menu = "unclassified"
+        if matches:
+            menu = (
+                matches[0]
+                if len(matches) == 1
+                and all(labels.count(x) == 1 for x in self.manifest.menus[matches[0]])
+                else "ambiguous"
+            )
         shape = "keyboard" if controls else "text"
-        if (
-            any(item[2] == "input" for item in controls.values())
-            or getattr(markup, "placeholder", None)
-            or getattr(markup, "force_reply", False)
-            or type(markup).__name__ == "ReplyKeyboardForceReply"
+        if any(item[2] == "input" for item in controls.values()) or input_prompt(
+            message
         ):
             shape = "input"
         parent = parent or getattr(message, "reply_to_msg_id", None)
@@ -147,39 +151,57 @@ class Catalog:
                     VALUES(?,?,?,?,?,?,?,?,?,?)""",
                     (screen, *pos, *values, change),
                 )
+            if menu == "ambiguous":
+                self.event = "menu_ambiguous"
+            elif old and (
+                controls.keys() != previous.keys()
+                or any(v != previous[pos] for pos, v in controls.items())
+            ):
+                self.event = "keyboard_changed"
             return screen
 
     def associate(self, screen, button, response):
-        if not screen or not response or screen == response:
-            return
+        if not screen or not response or screen >= response:
+            return False
         label, kind, fp, category = describe(
             button, self.rules, fingerprint=self._target
         )
         if (
-            not fp
+            category not in (Category.INFO, Category.NAV)
             or kind != "callback"
-            or category not in (Category.INFO, Category.NAV)
+            or not fp
         ):
-            return
+            return False
         with self.db._conn:
-            self.db.execute(
-                """UPDATE controls SET response_screen=? WHERE screen=? AND label=? AND kind=? AND fingerprint=?
-                AND response_screen IS NULL AND change_kind!='removed'
-                AND (SELECT count(*) FROM controls WHERE screen=? AND fingerprint=? AND change_kind!='removed')=1
-                AND (SELECT count(*) FROM screens WHERE id IN (?,?) AND provider=? AND account=? AND mapping=?)=2""",
+            matches = self.db.execute(
+                """
+                SELECT c.rowid FROM controls c JOIN screens s ON c.screen=s.id
+                JOIN screens t ON t.provider=s.provider AND t.account=s.account AND t.mapping=s.mapping
+                WHERE s.provider=? AND s.account=? AND s.mapping=? AND s.id=? AND t.id=?
+                AND s.shape='keyboard' AND s.menu NOT IN ('ambiguous','unclassified') AND t.menu!='ambiguous'
+                AND (t.parent_message=s.message_id OR (t.message_id=s.message_id AND t.revision=s.revision+1))
+                AND c.change_kind!='removed'
+                AND (SELECT count(*) FROM controls d WHERE d.screen=s.id AND d.fingerprint=c.fingerprint AND d.change_kind!='removed')=1
+                AND c.label=? AND c.kind=? AND c.fingerprint=? AND c.classification=?""",
                 (
-                    response,
+                    *self.scope,
+                    self.manifest.mapping,
                     screen,
+                    response,
                     label,
                     kind,
                     fp,
-                    screen,
-                    fp,
-                    screen,
-                    response,
-                    *self.scope,
-                    self.manifest.mapping,
+                    category,
                 ),
+            ).fetchall()
+            if len(matches) != 1:
+                return False
+            return (
+                self.db.execute(
+                    "UPDATE controls SET response_screen=? WHERE rowid=? AND response_screen IS NULL",
+                    (response, matches[0][0]),
+                ).rowcount
+                == 1
             )
 
 

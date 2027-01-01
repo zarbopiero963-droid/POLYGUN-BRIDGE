@@ -27,6 +27,7 @@ def router(tmp_path):
 @pytest.fixture
 def client(monkeypatch):
     client = MagicMock()
+    client.get_messages = AsyncMock(return_value=[])
     client.connect = AsyncMock()
     client.disconnect = AsyncMock()
     client.is_user_authorized = AsyncMock(return_value=True)

@@ -7,7 +7,7 @@ from telethon.errors import FloodWaitError
 from polygun_bridge.parsers.messages import valid_market
 
 from ..core.consultation import guard
-from ..security.inline import prohibited, sensitive
+from ..security.inline import input_prompt, prohibited, sensitive
 from .catalog import MenuMismatch
 from .navigation import direct_reply, incoming, navigate
 from .response import market_links
@@ -89,6 +89,17 @@ class Reader:
             raise MenuMismatch
         async with self.client.conversation(self.peer, timeout=18) as conv:
             if url:
+                self.check()
+                recent = await self.client.get_messages(self.peer, limit=1)
+                if recent:
+                    context = recent[0]
+                    incoming(context, self.peer.id)
+                    if (
+                        input_prompt(context)
+                        or prohibited(context.raw_text or "")
+                        or sensitive(context.raw_text or "")
+                    ):
+                        raise MenuMismatch
                 self.check()
                 if request:
                     with db._conn:

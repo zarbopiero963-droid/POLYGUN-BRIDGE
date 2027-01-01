@@ -1,5 +1,6 @@
 import re
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.exceptions import TelegramBadRequest
@@ -63,6 +64,49 @@ def local_pages(reader, number):
     )
 
 
+def scope_id(provider):
+    return sha256(provider.encode()).hexdigest()[:12]
+
+
+def history_links(result):
+    header = re.match(
+        r"([a-z][a-z0-9_]{0,40}) · /(menus|screen|changes|capabilities) (\d+)(?: (\d+))?",
+        result,
+    )
+    if not header:
+        return None
+    provider, cmd, first, second = header.groups()
+    sid, page = (first, int(second)) if second else ("0", int(first))
+
+    def button(label, command, ident, n=1):
+        return InlineKeyboardButton(
+            text=label,
+            callback_data=f"history:{scope_id(provider)}:{command}:{ident}:{n}",
+        )
+
+    links = list(
+        dict.fromkeys(re.findall(r"/(screen|changes) ([1-9][0-9]{0,18})\b", result))
+    )
+    buttons = [
+        button(
+            ("Schermata " if name == "screen" else "Modifiche ") + ident, name, ident
+        )
+        for name, ident in links
+        if (name, ident) != (cmd, sid)
+    ]
+    if cmd in ("screen", "changes"):
+        buttons.append(button("Schermate", "menus", "0"))
+    if page > 1:
+        buttons.append(button("Indietro", cmd, sid, page - 1))
+    if page < 100000 and result.endswith("\nAltra pagina"):
+        buttons.append(button("Avanti", cmd, sid, page + 1))
+    if buttons:
+        return InlineKeyboardMarkup(
+            inline_keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)]
+        )
+    return None
+
+
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
@@ -80,11 +124,10 @@ def build_dispatcher(router, token, reader=None):
             resize_keyboard=True,
         )
 
-    @dispatcher.callback_query(F.data.startswith("catalog:"))
-    async def on_catalog(query):
+    def local_owner(query):
         owner = router.service.owner_id
         message = query.message
-        if (
+        return not (
             not isinstance(message, Message)
             or message.forward_origin is not None
             or message.sender_chat is not None
@@ -98,8 +141,41 @@ def build_dispatcher(router, token, reader=None):
             or query.from_user.id != owner
             or message.chat.type != "private"
             or message.chat.id != owner
-        ):
+        )
+
+    @dispatcher.callback_query(F.data.startswith("history:"))
+    async def on_history(query):
+        if not local_owner(query):
             return
+        match = re.fullmatch(
+            r"history:([a-f0-9]{12}):(menus|screen|changes|capabilities):([0-9]{1,19}):([1-9][0-9]{0,5})",
+            query.data,
+        )
+        if (
+            not reader
+            or not reader.selected
+            or not match
+            or match[1] != scope_id(reader.selected)
+        ):
+            await query.answer("Riapri /menus")
+            return
+        _, cmd, sid, page = match.groups()
+        if (cmd in ("screen", "changes")) != (sid != "0"):
+            await query.answer("Riapri /menus")
+            return
+        arg = " " + sid if sid != "0" else ""
+        result = router.handle(router.service.owner_id, f"/{cmd}{arg} {page}")
+        await query.answer()
+        await query.message.answer(
+            result[:4000], reply_markup=history_links(result), protect_content=True
+        )
+
+    @dispatcher.callback_query(F.data.startswith("catalog:"))
+    async def on_catalog(query):
+        if not local_owner(query):
+            return
+        owner = router.service.owner_id
+        message = query.message
         match = re.fullmatch(
             r"catalog:([a-z][a-z0-9_]{0,40}):([1-9][0-9]{0,5})", query.data
         )
@@ -205,6 +281,13 @@ def build_dispatcher(router, token, reader=None):
                 event = "restart"
         if event and getattr(router, "notify", None):
             await router.notify(event)
+        if parts and parts[0] in ("/menus", "/screen", "/changes", "/capabilities"):
+            markup = history_links(result)
+            if markup or parts[0] != "/capabilities":
+                await message.answer(
+                    result[:4000], reply_markup=markup, protect_content=True
+                )
+                return
         await message.answer(
             result[:4000], reply_markup=keyboard(), protect_content=True
         )

@@ -72,7 +72,7 @@ Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore ini
 
 Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Le voci Backup e ripristino e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.
 
-Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Se il provider è offline dopo un timeout usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
+Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Dopo un timeout controllare /connections. Il monitor tenta la riconnessione mentre il servizio è attivo. Per anticipare una normale attesa di rete usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
 
 L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2, v3 o v4 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v5 in pausa. Per ritornare alla versione precedente utilizzare la copia e il software della versione precedente.
 
@@ -87,7 +87,7 @@ L'ID del proprietario viene associato al database al primo avvio, anche locale. 
 
 Per impostazione predefinita usare /markets ID o /markets URL. Per leggere anche l'ultimo messaggio già visibile, impostare localmente POLYGUN_VISIBLE_READS=1 nel file protetto e riavviare. Aprire personalmente la schermata desiderata. Senza argomento /markets cerca i link ammessi, /balance il saldo negoziabile, /portfolio gli aggregati e /orders il capitale impegnato. Il lettore non preme pulsanti e non cerca indietro nella cronologia. Verificare sempre updated_at e la chat originale. Se non ci sono dati riconoscibili non viene salvata alcuna istantanea.
 
-Il termine FloodWait di PolyGun resta nel database anche dopo il riavvio, inclusa la ricerca iniziale del bot. Trascorsa l'attesa, se offline usare /providers on polygun. Il limite RetryAfter delle notifiche è separato e persistente. Gli avvisi saltati durante l'attesa non vengono rimandati.
+Il termine FloodWait di PolyGun resta nel database anche dopo il riavvio, inclusa la ricerca iniziale del bot. Trascorsa l'attesa, se offline usare /providers on polygun. Il limite RetryAfter delle notifiche è separato e persistente. Gli avvisi differiti sono accorpati per tipo e persistono tra i riavvii.
 
 ### Età del messaggio visibile
 
@@ -121,3 +121,21 @@ Il primo utilizzo del catalogo crea automaticamente `catalog.key` nella director
 Il backup SQLite e quello della configurazione escludono la chiave. Custodirne una copia separata e protetta. Per mantenere la continuità su un altro host ripristinarla prima di avviare il servizio. In sua assenza viene generata una nuova chiave. Lo storico resta disponibile e la prima osservazione di ogni messaggio genera una nuova revisione. La chiave degli archivi ha uno scopo diverso e non va riutilizzata.
 
 All'apertura di un database v5 precedente e durante backup e ripristino vengono ritirati gli identificativi non protetti, le relative etichette, impronte e firme delle schermate. Restano revisioni, coordinate e relazioni. La bonifica non modifica le copie già prodotte o eventuali residui su disco. Conservare i vecchi archivi in ambiente protetto secondo la politica di conservazione.
+
+## Schermate e recupero dei guasti
+
+Nella chat privata del proprietario selezionare il provider con `/providers select ID`.
+
+1. Con `/menus [pagina]` consultare dieci revisioni per pagina in ordine di registrazione. Il timestamp UTC indica l'ultima osservazione. L'ID locale identifica la revisione.
+2. Scegliere una schermata o digitare `/screen ID [pagina]`. Le coordinate partono da zero e indicano tastiera, riga e colonna. Un trattino sostituisce le etichette sconosciute o escluse. Un collegamento a una risposta diretta Telegram è distinto da una risposta attribuita a un pulsante.
+3. Usare `/changes ID [pagina]` per confrontare la revisione precedente dello stesso messaggio. Un pulsante spostato può risultare rimosso e aggiunto. Se le impronte sono omesse il confronto non può rilevarne il cambiamento. Nessuno di questi comandi contatta il provider.
+4. Controllare `/capabilities [pagina]` per stato dichiarato ed evidenze. Consultare `/connections` per lo stato corrente e l'attesa residua. `/providers on ID` avvia la connessione nel runtime e rispetta il limite Telegram anche dopo un riavvio. Dopo un errore di identità verificare localmente ID e username prima di riattivare.
+5. Con `/notify EVENTO on` o `off` configurare anche keyboard_changed, menu_ambiguous, provider_offline, provider_recovered e flood_wait. Un limite esplicito del bot gestionale accorpa per tipo le notifiche differite. Il monitor ne riprende una per ciclo e ricontrolla le preferenze. Un timeout con esito incerto può comportare la perdita della notifica.
+
+Per la ricerca tramite URL, evitare una conversazione in attesa di input. Il bridge rifiuta l'invio in presenza di richieste esplicite di risposta, messaggi uscenti, inoltrati o indicatori sensibili riconosciuti. Lo stato interno del bot remoto non è osservabile integralmente.
+
+### Diagnostica del recupero automatico
+
+Usare `/connections` per controllare il provider. Dopo errori transitori il monitor riprova la connessione con intervalli crescenti da 30 a 900 secondi dopo il ciclo iniziale. Una lettura interrotta da un errore di rete lascia almeno cinque secondi prima del recupero automatico. Se la chiusura fallisce il monitor ritenta il rilascio, senza aprire una seconda connessione mentre restano risorse da chiudere. Pausa e arresto impediscono la pianificazione automatica.
+
+In caso di identità rifiutata o configurazione non valida, verificare localmente sessione, identità, configurazione e orologio. Dopo la correzione usare `/providers on ID` oppure riavviare se è cambiato l'ambiente. Il comando non annulla le scadenze obbligatorie, neppure dopo disattivazione o riavvio. Non modificare manualmente le scadenze in SQLite. Il recupero non ripete le consultazioni sospese. Prima di un eventuale `/retry` verificare personalmente l'esito nella chat del provider.

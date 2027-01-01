@@ -892,3 +892,7 @@ Il nuovo schema SQLite è la versione 4. Prima della migrazione creare un archiv
 Nella chat privata del gestionale, il proprietario usa `/inline` o `/inline 2` per sfogliare le schermate osservate del provider selezionato. Il catalogo registra anche i controlli sconosciuti, oscurandone il testo. I tasti di pagina agiscono solo sul catalogo locale. Nessun callback autentico è abilitato.
 
 Prima del passaggio a SQLite v5 conservare una copia cifrata del database e la release precedente. Vedere [procedura operativa](docs/OPERATIONS.md) e [campi del catalogo](docs/UNIVERSAL_MAPPING.md).
+
+### Consultare le revisioni dal gestionale
+
+Dopo la selezione del provider, usare `/menus` e scegliere una schermata. I pulsanti locali mostrano i dettagli e il confronto con la revisione precedente. `/capabilities` distingue le fonti di verifica e mostra con la barra iniziale solo i comandi informativi disponibili. Vedere il [manuale operativo](docs/OPERATIONS.md) per pagine, notifiche e limiti.

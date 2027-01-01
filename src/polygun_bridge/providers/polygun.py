@@ -10,7 +10,7 @@ from ..polygun.live import MarketMismatch, Reader
 from ..polygun.navigation import OBSERVED, VERIFIED
 from ..polygun.navigation import UnverifiedButton as UnknownCallback
 from ..polygun.response import extract
-from ..polygun.wait import check_wait, deadline_key, defer
+from ..polygun.wait import check_wait, defer, wait_until
 from .base import Capability, Evidence, Manifest, Result, State, UnverifiedButton
 from .screens import Catalog
 
@@ -65,9 +65,7 @@ class Provider:
         )
 
     def retry_at(self):
-        return float(
-            self.service.db.get_setting(deadline_key(self.manifest.telegram_id), "0")
-        )
+        return wait_until(self.service.db, self.manifest.telegram_id)
 
     async def connect(self):
         check_wait(self.service.db, self.manifest.telegram_id)

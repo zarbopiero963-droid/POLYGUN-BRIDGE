@@ -8,6 +8,7 @@ from telethon import events
 
 from ..security.inline import Category, describe, plain, press
 from .catalog import INFO_ACTIONS, RULES, MenuMismatch
+from .response import extract
 
 OBSERVED = (
     "Markets",
@@ -129,6 +130,8 @@ async def navigate(client, conv, peer, action, check, catalog=None):
         started = int(time.time())
         version = catalog.manifest.mapping if catalog else "4"
         menu = catalog.menu(screen) if catalog else "unclassified"
+        if catalog and menu != "dashboard":
+            raise MenuMismatch
         await press("polygun", peer.id, version, menu, action, button, RULES)
         response = asyncio.ensure_future(conv.get_response(last.id))
         await asyncio.wait((edited, response), return_when=asyncio.FIRST_COMPLETED)
@@ -158,7 +161,10 @@ async def navigate(client, conv, peer, action, check, catalog=None):
             target = catalog.observe(
                 reply, parent=last.id if last.id != reply.id else None
             )
-            catalog.associate(screen, button, target)
+            if not extract(action, reply) or not catalog.associate(
+                screen, button, target
+            ):
+                raise MenuMismatch
         return reply
     finally:
         client.remove_event_handler(on_edit, builder)

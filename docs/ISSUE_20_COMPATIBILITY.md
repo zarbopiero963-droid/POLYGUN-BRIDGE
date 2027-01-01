@@ -21,3 +21,7 @@ Il modello normalizzato distingue già evento, mercato, periodo, linea, selezion
 La prova test_price_not_selection separa i prezzi YES e NO della risposta dal lato scelto nel segnale. Il riferimento Telegram identifica il messaggio. Non prova che il mercato corrisponda alla selezione. Il lettore non compila la linea da una cifra presente nel testo libero e non attribuisce al messaggio un ID di mercato. Se il riferimento Telegram è valido, anche una risposta con link discordanti o più mercati resta correlated senza dati economici. Senza riferimento valido la consultazione viene sospesa. Per il dizionario e il confronto semantico rimane aperta la #20.
 
 Un link evento, un link mercato o una sola coppia YES/NO non consentono di identificare univocamente una selezione. Per passare a un dato economico attribuibile serviranno evidenze verificabili sul provider e un confronto univoco delle dimensioni applicabili, inclusi periodo, linea, partecipante ed esito. Nessuna deduzione dal percorso URL, dall'ordine dei valori o da una somiglianza testuale.
+
+## Cronologia dei menu
+
+Gli ID di /screen identificano revisioni locali. Non sono identificativi di mercato, segnale o tentativo di /retry. Il test test_history_scope_and_hidden_text verifica che variazioni sintetiche di etichette Over 2.5 YES e NO rimangano nel catalogo senza generare istantanee economiche. Le dimensioni del modello Market e Selection restano separate. La cronologia non risolve il mercato, non verifica il regolamento e non aggiunge configurazioni per fonte o un dizionario.
