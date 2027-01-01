@@ -54,6 +54,13 @@ envf=/etc/polygun-bridge/bridge.env
 "$bin/python" -m pip install pytest
 "$bin/python" -m pip check
 "$bin/python" -m pytest
+catalog=/var/lib/polygun-bridge/catalog.key
+for pass in 1 2; do
+    runuser -u polygun -- "$bin/python" -I -c 'from pathlib import Path
+from polygun_bridge.security.observations import observation_key
+assert len(observation_key(Path("/var/lib/polygun-bridge"), ("test", "1", "4"))) == 32'
+    test "$(stat -c %U:%a:%s "$catalog")" = polygun:600:32
+done
 for i in 1 2; do
 runuser -u polygun -- env POLYGUN_DB="$db" POLYGUN_OWNER_ID=1 POLYGUN_ENABLE_NETWORK=0 "$bin/python" -I -m polygun_bridge.runtime &
 pid=$!
@@ -99,7 +106,7 @@ PY
 sh scripts/uninstall.sh --keep-data
 test ! -e "$prefix"
 test ! -e /etc/systemd/system/polygun-bridge.service
-for f in "$key" "$envf" "$db"; do test "$(stat -c %a "$f")" = 600; done
+for f in "$key" "$envf" "$db" "$catalog"; do test "$(stat -c %a "$f")" = 600; done
 cat /tmp/systemctl.events
 echo PASS
 CONTAINER

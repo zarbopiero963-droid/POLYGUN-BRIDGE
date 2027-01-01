@@ -3,14 +3,16 @@
 from telethon.errors import FloodWaitError
 
 from ..models import Freshness
+from ..polygun.catalog import RULES
 from ..polygun.fees import MIN_ORDER_USD
 from ..polygun.freshness import classify
 from ..polygun.live import MarketMismatch, Reader
 from ..polygun.navigation import OBSERVED, VERIFIED
 from ..polygun.navigation import UnverifiedButton as UnknownCallback
 from ..polygun.response import extract
-from ..polygun.wait import check_wait, defer
+from ..polygun.wait import check_wait, deadline_key, defer
 from .base import Capability, Evidence, Manifest, Result, State, UnverifiedButton
+from .screens import Catalog
 
 
 class Provider:
@@ -47,15 +49,24 @@ class Provider:
             id="polygun",
             name="PolyGun",
             minimum=str(MIN_ORDER_USD),
-            adapter="3",
-            mapping="3-visible" if self.visible else "3",
+            adapter="4",
+            mapping="4-visible" if self.visible else "4",
             telegram_id=peer,
             docs="https://polygun.gitbook.io/polygun-docs/llms.txt",
             capabilities=capabilities,
-            menus={"observed": OBSERVED},
+            menus={"dashboard": OBSERVED, "portfolio": ("Full", "Open", "Closed")},
             limits=(
                 "Consultazione informativa, nessuna estrazione economica verificata",
             ),
+        )
+
+        self.catalog = Catalog(
+            service.db, ("polygun", str(service.owner_id)), self.manifest, RULES
+        )
+
+    def retry_at(self):
+        return float(
+            self.service.db.get_setting(deadline_key(self.manifest.telegram_id), "0")
         )
 
     async def connect(self):
@@ -73,7 +84,9 @@ class Provider:
             or peer.username.casefold() != self.username.casefold()
         ):
             raise PermissionError
-        self.reader = Reader(self.client, peer, self.service, managed=True)
+        self.reader = Reader(
+            self.client, peer, self.service, managed=True, catalog=self.catalog
+        )
 
     async def close(self):
         # The runtime, not this adapter, owns the shared Telethon client.

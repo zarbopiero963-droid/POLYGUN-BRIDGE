@@ -10,6 +10,7 @@ from polygun_bridge.security.access import assert_owner
 from polygun_bridge.sources.registry import SourceRegistry
 
 MENU = {
+    "Catalogo inline": "/inline",
     "Provider": "/providers",
     "Capacità": "/capabilities",
     "Connessioni": "/connections",
@@ -69,6 +70,15 @@ class ManagementRouter:
                     if cmd not in INFO
                     or (self.registry and cmd in self.registry.actions())
                 )
+            if cmd == "/inline":
+                if not self.registry:
+                    return "Nessun provider"
+                if args and (
+                    len(args) != 1
+                    or not re.fullmatch("[1-9][0-9]{0,4}|100000", args[0])
+                ):
+                    raise ValueError
+                return self.registry.catalog_page(actor, int(args[0]) if args else 1)
             if cmd == "/capabilities":
                 if (
                     not self.registry

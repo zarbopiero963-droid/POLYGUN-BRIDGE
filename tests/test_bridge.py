@@ -219,12 +219,19 @@ def test_migration(router):
     db.execute("DELETE FROM schema_migrations WHERE version>=3")
     db.execute("DROP TRIGGER source_audit")
     db.execute("DROP TRIGGER notification_audit")
-    for table in ("snapshots", "mappings", "consultations", "provider_accounts"):
+    for table in (
+        "controls",
+        "screens",
+        "snapshots",
+        "mappings",
+        "consultations",
+        "provider_accounts",
+    ):
         db.execute("DROP TABLE " + table)
     db.commit()
     db.migrate()
     db.migrate()
-    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 4
+    assert db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 5
     assert router.sources.is_authorized("-42")
 
 
@@ -245,7 +252,7 @@ def test_system(router):
 
 
 @pytest.mark.parametrize("mismatch", [False, True])
-def test_menu(router, mismatch, monkeypatch):
+def test_menu(router, mismatch, monkeypatch, reviewed_read):
     from polygun_bridge.polygun import navigation
 
     monkeypatch.setattr(

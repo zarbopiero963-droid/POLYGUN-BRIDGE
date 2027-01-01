@@ -1,7 +1,15 @@
+import re
 from datetime import UTC, datetime
 
-from aiogram import Bot, Dispatcher
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    Message,
+    ReplyKeyboardMarkup,
+)
 
 from ..providers.base import UnverifiedButton
 from ..security.access import AccessDenied, assert_owner
@@ -32,6 +40,29 @@ def private_owner(message, owner):
     return True
 
 
+def local_pages(reader, number):
+    provider = reader.selected
+    options = [("Aggiorna", number)]
+    if number > 1:
+        options.insert(0, ("Indietro", number - 1))
+    if (
+        number < 100000
+        and reader.catalog_page(reader.service.owner_id, number + 1)
+        != "Nessuna osservazione"
+    ):
+        options.append(("Avanti", number + 1))
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=label, callback_data=f"catalog:{provider}:{n}"
+                )
+                for label, n in options
+            ]
+        ]
+    )
+
+
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
@@ -43,10 +74,56 @@ def build_dispatcher(router, token, reader=None):
             for k, v in MENU.items()
             if v not in INFO or v in available
         ]
+        buttons.extend(KeyboardButton(text=cmd) for cmd in sorted(available - INFO))
         return ReplyKeyboardMarkup(
             keyboard=[buttons[i : i + 2] for i in range(0, len(buttons), 2)],
             resize_keyboard=True,
         )
+
+    @dispatcher.callback_query(F.data.startswith("catalog:"))
+    async def on_catalog(query):
+        owner = router.service.owner_id
+        message = query.message
+        if (
+            not isinstance(message, Message)
+            or message.forward_origin is not None
+            or message.sender_chat is not None
+            or message.via_bot is not None
+            or message.sender_business_bot is not None
+            or not message.from_user
+            or not message.from_user.is_bot
+            or message.from_user.id != bot.id
+            or not query.from_user
+            or query.from_user.is_bot
+            or query.from_user.id != owner
+            or message.chat.type != "private"
+            or message.chat.id != owner
+        ):
+            return
+        match = re.fullmatch(
+            r"catalog:([a-z][a-z0-9_]{0,40}):([1-9][0-9]{0,5})", query.data
+        )
+        if (
+            not reader
+            or not match
+            or reader.selected != match[1]
+            or int(match[2]) > 100000
+        ):
+            await query.answer("Riapri /inline")
+            return
+        number = int(match[2])
+        result = reader.catalog_page(owner, number)
+        await query.answer()
+        if result == message.text and message.reply_markup == local_pages(
+            reader, number
+        ):
+            return
+        try:
+            await message.edit_text(result, reply_markup=local_pages(reader, number))
+        except TelegramBadRequest:
+            await message.answer(
+                result, reply_markup=local_pages(reader, number), protect_content=True
+            )
 
     @dispatcher.message()
     async def on_command(message):
@@ -72,6 +149,20 @@ def build_dispatcher(router, token, reader=None):
             )
             return
         parts = text.split()
+        if reader and reader.selected in reader.slots and parts[:1] == ["/inline"]:
+            if len(parts) > 2 or (
+                len(parts) == 2
+                and not re.fullmatch(r"[1-9][0-9]{0,4}|100000", parts[1])
+            ):
+                await message.answer("Usa /inline oppure /inline NUMERO")
+                return
+            number = int(parts[1]) if len(parts) > 1 else 1
+            await message.answer(
+                reader.catalog_page(actor, number),
+                reply_markup=local_pages(reader, number),
+                protect_content=True,
+            )
+            return
         if (
             reader
             and len(parts) == 3
@@ -79,10 +170,12 @@ def build_dispatcher(router, token, reader=None):
             and parts[1] in ("on", "off")
         ):
             try:
-                result = await reader.set_enabled(actor, parts[2], parts[1] == "on")
+                result = await reader.manage(actor, parts[1:])
             except (KeyError, ValueError, PermissionError):
                 result = "Operazione rifiutata"
-        elif parts and parts[0] in INFO | {"/retry"}:
+        elif parts and (
+            parts[0] in INFO | {"/retry"} or (reader and parts[0] in reader.actions())
+        ):
             try:
                 result = await reader.consult(actor, text)
                 event = (

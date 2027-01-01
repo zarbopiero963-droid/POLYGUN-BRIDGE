@@ -7,6 +7,7 @@ from telethon.errors import FloodWaitError
 from polygun_bridge.parsers.messages import valid_market
 
 from ..core.consultation import guard
+from ..security.inline import prohibited, sensitive
 from .catalog import MenuMismatch
 from .navigation import direct_reply, incoming, navigate
 from .response import market_links
@@ -18,7 +19,8 @@ class MarketMismatch(MenuMismatch):
 
 
 class Reader:
-    def __init__(self, client, peer, service, *, managed=False):
+    def __init__(self, client, peer, service, *, managed=False, catalog=None):
+        self.catalog = catalog
         self.managed = managed
         self.client, self.peer, self.service = client, peer, service
         self.lock = asyncio.Lock()
@@ -54,6 +56,8 @@ class Reader:
                         if not messages:
                             raise MenuMismatch
                         incoming(messages[0], self.peer.id)
+                        if self.catalog:
+                            self.catalog.observe(messages[0])
                         return messages[0]
                     return await self.read(command)
             except FloodWaitError as exc:
@@ -79,7 +83,7 @@ class Reader:
                 if not row:
                     raise MenuMismatch
                 url = row[0]
-            if not valid_market(url):
+            if not valid_market(url) or prohibited(url) or sensitive(url):
                 raise MenuMismatch
         elif args or cmd not in ("/markets", "/balance", "/portfolio", "/orders"):
             raise MenuMismatch
@@ -101,6 +105,9 @@ class Reader:
                     sent = await conv.send_message(url, link_preview=False)
                     reply = await conv.get_response(sent)
                     direct_reply(reply, self.peer.id, sent.id)
+                    self.check()
+                    if self.catalog:
+                        self.catalog.observe(reply, parent=sent.id)
                     links = market_links(reply)
                     if links and links != [url]:
                         self.check()
@@ -117,7 +124,7 @@ class Reader:
                     raise
             else:
                 reply = await navigate(
-                    self.client, conv, self.peer, cmd[1:], self.check
+                    self.client, conv, self.peer, cmd[1:], self.check, self.catalog
                 )
                 self.check()
                 self._record(None, cmd, None)

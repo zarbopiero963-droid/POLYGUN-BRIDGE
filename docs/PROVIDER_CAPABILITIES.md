@@ -22,3 +22,5 @@ Per impostazione predefinita solo `/markets URL` e `/markets ID` sono abilitabil
 Con POLYGUN_VISIBLE_READS=1 il gestionale espone anche i comandi senza argomento. Consultare il manuale operativo per i limiti di questa modalità.
 
 Il filtro di età si applica a tutte le letture passive, con le soglie descritte nel [manuale operativo](OPERATIONS.md#età-del-messaggio-visibile).
+
+Il catalogo passivo è collegato a PolyGun. PolyCopy resta disabilitato. Le categorie informative e di navigazione descrivono i controlli osservati senza abilitarli. Nessuna schermata autentica è stata collaudata nel runtime di questa revisione.

@@ -24,3 +24,5 @@ Su da399ca sono stati installati pacchetti da wheel locali nei container python:
 ## Limiti dell'integrazione operativa
 
 Lettura del messaggio visibile facoltativa, senza aggiornamento della schermata. Le notifiche sono soggette alla disponibilità del bot e al limite di invio. Interruzioni inferiori all'intervallo di monitoraggio di cinque secondi possono sfuggire. Il controllo di stabilità precede il polling. Dopo l'apertura del servizio non è sicuro sovrascrivere automaticamente un database che ha già ricevuto nuovi eventi. Vedere [prove e limiti](INTEGRATION_REPORT.md).
+
+Il catalogo osserva solo messaggi ricevuti o consultati durante il funzionamento autorizzato. Non effettua scansioni retroattive. Telethon consegna i messaggi in memoria prima del filtro. Il catalogo esclude corpi, destinazioni in chiaro ed etichette sconosciute. I filtri linguistici e di contenuto sono euristici, possono rifiutare anche testo innocuo e non coprono ogni lingua. I controlli sconosciuti restano comunque inaccessibili. Nessuna deduzione di selezione o prezzo per la #20.

@@ -78,7 +78,7 @@ def test_offline_boundary(tmp_path):
         db.close()
 
 
-def test_refuse_unsafe_consultation(monkeypatch):
+def test_refuse_unsafe_consultation(monkeypatch, reviewed_read):
     from telethon import Button
     from telethon.tl.custom import MessageButton
 

@@ -1,13 +1,13 @@
 """Recognizing an observed label never grants permission to press it."""
 
 import asyncio
-import re
 import time
 from types import MappingProxyType
 
 from telethon import events
 
-from .catalog import INFO_ACTIONS, MenuMismatch
+from ..security.inline import Category, describe, plain, press
+from .catalog import INFO_ACTIONS, RULES, MenuMismatch
 
 OBSERVED = (
     "Markets",
@@ -37,13 +37,7 @@ class UnverifiedButton(MenuMismatch):
     pass
 
 
-def label(text):
-    # Only decorative edge emoji and spaces. Never strip words or inner symbols.
-    return re.sub(
-        r"^[\U0001f000-\U0001faff\u2600-\u27bf\ufe0f ]+|[\U0001f000-\U0001faff\u2600-\u27bf\ufe0f ]+\Z",
-        "",
-        text,
-    )
+label = plain
 
 
 def select_button(peer, action, buttons):
@@ -60,7 +54,8 @@ def select_button(peer, action, buttons):
     raw = button.button
     kind = getattr(raw, "type", raw)
     if (
-        type(data) is not bytes
+        describe(button, RULES)[3] not in (Category.INFO, Category.NAV)
+        or type(data) is not bytes
         or not 1 <= len(data) <= 64
         or getattr(kind, "requires_password", False)
         or getattr(button, "url", None)
@@ -102,12 +97,14 @@ def direct_reply(message, peer, anchor):
         raise MenuMismatch
 
 
-async def navigate(client, conv, peer, action, check):
+async def navigate(client, conv, peer, action, check, catalog=None):
     messages = await client.get_messages(peer, limit=1)
     if not messages:
         raise MenuMismatch
     last = messages[0]
     incoming(last, peer.id)
+    check()
+    screen = catalog.observe(last) if catalog else None
     button, validate = select_button(
         peer.id, action, [b for row in last.buttons or [] for b in row]
     )
@@ -130,7 +127,9 @@ async def navigate(client, conv, peer, action, check):
     try:
         check()
         started = int(time.time())
-        await button.click()
+        version = catalog.manifest.mapping if catalog else "4"
+        menu = catalog.menu(screen) if catalog else "unclassified"
+        await press("polygun", peer.id, version, menu, action, button, RULES)
         response = asyncio.ensure_future(conv.get_response(last.id))
         await asyncio.wait((edited, response), return_when=asyncio.FIRST_COMPLETED)
         if ambiguous or (edited.done() and response.done()):
@@ -154,6 +153,12 @@ async def navigate(client, conv, peer, action, check):
             direct_reply(reply, peer.id, last.id)
         if validate(reply) is not True:
             raise MenuMismatch
+        check()
+        if catalog:
+            target = catalog.observe(
+                reply, parent=last.id if last.id != reply.id else None
+            )
+            catalog.associate(screen, button, target)
         return reply
     finally:
         client.remove_event_handler(on_edit, builder)

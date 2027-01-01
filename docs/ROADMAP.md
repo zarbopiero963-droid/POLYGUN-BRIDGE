@@ -39,3 +39,9 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 1. Riesaminare il collegamento operativo, la lettura passiva e il rollback limitato alla manutenzione.
 2. Dopo approvazione, trattare separatamente il catalogo inline e la cronologia dei menu.
 3. Completare il formato dei segnali nella #20. Confermare i formati del provider e collaudare systemd e H24 con il proprietario.
+
+## Ricostruzione della #12 su main dopo #23
+
+1. Revisionare migrazione v5, osservazione degli aggiornamenti e paginazione privata.
+2. Verificare con il proprietario le schermate informative effettive e le lingue necessarie. Non esplorare funzioni finanziarie o di esportazione.
+3. Trattare separatamente il recupero dei menu della #17 e la semantica dei segnali della #20. Nessuna selezione economica deriva dalla posizione o dall'etichetta di un pulsante.

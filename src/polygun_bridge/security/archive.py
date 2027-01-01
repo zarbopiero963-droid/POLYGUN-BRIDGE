@@ -11,6 +11,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet
 
 from ..database.store import SCHEMA_VERSION, create_schema_reference, migrate_providers
+from ..database.v5 import retire_unkeyed
 from .access import read_private, require_private_file
 
 
@@ -76,7 +77,7 @@ def _validate_bridge(db):
         "SELECT version FROM schema_migrations ORDER BY version"
     ).fetchall()
     version = len(versions)
-    if version not in (2, 3, SCHEMA_VERSION) or versions != [
+    if version not in (2, 3, 4, SCHEMA_VERSION) or versions != [
         (i,) for i in range(1, version + 1)
     ]:
         raise ValueError("invalid bridge migration history")
@@ -115,6 +116,9 @@ def backup(source, target, key):
         # Never archive raw sidecars, freelist pages or a WAL-dependent image.
         snapshot.execute("PRAGMA trusted_schema=OFF")
         snapshot.execute("PRAGMA temp_store=MEMORY")
+        if _validate_bridge(snapshot) >= 5:
+            with snapshot:
+                retire_unkeyed(snapshot)
         snapshot.execute("VACUUM")
         _validate_bridge(snapshot)
         data = f.encrypt(b"PGB1" + snapshot.serialize())
@@ -147,6 +151,7 @@ def restore(source, target, key, replace=False):
             if version < SCHEMA_VERSION:
                 migrate_providers(db, version)
                 _validate_bridge(db)
+            retire_unkeyed(db)
             db.execute(
                 "UPDATE consultations SET state='suspended' WHERE state='pending'"
             )

@@ -95,7 +95,7 @@ def test_notifications(router):
     bot.send_message.assert_awaited_once_with(1, "emergency_stop", protect_content=True)
 
 
-def test_edited_dashboard(router, monkeypatch):
+def test_edited_dashboard(router, monkeypatch, reviewed_read):
     from polygun_bridge.polygun import navigation
     from polygun_bridge.providers import polygun
 
@@ -152,6 +152,12 @@ def test_edited_dashboard(router, monkeypatch):
         router.db.execute("SELECT state FROM consultations").fetchone()[0] == "received"
     )
     assert "7.00" in router.db.execute("SELECT normalized FROM snapshots").fetchone()[0]
+    assert (
+        router.db.execute(
+            "SELECT response_screen FROM controls WHERE label='Wallet' AND change_kind='added'"
+        ).fetchone()[0]
+        == 2
+    )
     client.remove_event_handler.assert_called_once()
 
 
@@ -280,6 +286,27 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
 
     async def poll(dp, bot, **kwargs):
         await router.registry.connect("polygun")
+        event = NS(
+            chat_id=7,
+            id=99,
+            message=NS(
+                chat_id=7,
+                id=99,
+                out=False,
+                sender_id=7,
+                buttons=[[NS(text="Markets", data=b"offline")]],
+            ),
+        )
+        await handlers[0](event)
+        event.message.buttons = []
+        event.message.edit_date = datetime.now(UTC)
+        await handlers[1](event)
+        assert (
+            router.db.execute(
+                "SELECT count(*) FROM controls WHERE change_kind='removed'"
+            ).fetchone()[0]
+            == 1
+        )
         await handlers[0](
             NS(chat_id=-42, id=15, out=False, raw_text=URL, date=datetime.now(UTC))
         )

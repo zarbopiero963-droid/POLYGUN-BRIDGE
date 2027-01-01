@@ -66,7 +66,7 @@ Il comando precedente `sh scripts/update.sh DATA_DIR BACKUP_DIR` rimane disponib
 
 Eseguire un backup prima di procedere. Come root eseguire `sh scripts/uninstall.sh --keep-data` dal checkout. Le unità vengono arrestate e rimosse e la directory delle release viene spostata sotto /opt in una directory privata. Sono conservati utente, chiave, configurazione, sessione, archivi e dati. Revocare personalmente la sessione Telegram se il servizio viene dismesso.
 
-## Gestione universale, schema 4
+## Gestione universale, schema 5
 
 Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
 
@@ -74,7 +74,7 @@ Il comando /sources format ID json:link usa il campo link come URL. La presenza 
 
 Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Se il provider è offline dopo un timeout usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
 
-L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2 o v3 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v4 in pausa. Per ritornare alla versione precedente utilizzare la copia e il software della versione precedente.
+L'ID del proprietario viene associato al database al primo avvio, anche locale. Usare un database separato per i test offline. Prima della migrazione conservare una copia cifrata v2, v3 o v4 verificata e la vecchia release. Il ripristino con la nuova release migra la copia a v5 in pausa. Per ritornare alla versione precedente utilizzare la copia e il software della versione precedente.
 
 ## Recupero manuale di una consultazione
 
@@ -105,3 +105,19 @@ Anche una modifica anteriore all'invio, futura o malformata rende il messaggio n
 ### Risposte a /markets URL e /markets ID
 
 Un riferimento diretto valido prova solo la correlazione Telegram. Senza una mappatura verificata del mercato e della selezione, il gestionale indica correlated e non mostra né registra prezzi, volume o liquidità. Vale anche per link identici, più mercati o link discordanti. Una risposta priva di riferimento diretto valido rimane sospesa. Nessuna ripetizione automatica. Con la lettura visibile /markets senza argomento può elencare i link ammessi, senza associare loro prezzi.
+
+## Consultazione del catalogo
+
+1. Nella chat privata verificare /connections. Con /providers on polygun si avvia la connessione e se ne riceve lo stato.
+2. Scegliere /providers select polygun e verificare /status. La pausa e l'arresto di emergenza sospendono le nuove osservazioni.
+3. Aprire personalmente nel provider la schermata informativa. Non aprire pagine di esportazione o prelievo.
+4. Usare /inline oppure /inline 2 per consultare le pagine locali. I pulsanti locali non modificano la schermata del provider. Le coordinate sono tastiera.riga.colonna.
+5. Richiedere la lettura del dato visibile. Se non riconosciuto, il risultato resta incerto. Nessuna procedura gestionale consente di autorizzare callback o di inviare dati ai campi di input.
+
+### Chiave del catalogo
+
+Il primo utilizzo del catalogo crea automaticamente `catalog.key` nella directory privata del database. Nell'installazione standard il percorso è `/var/lib/polygun-bridge/catalog.key`, proprietario polygun, file 0600 e directory 0700. Ogni directory dati rappresenta un'installazione. Il servizio rifiuta file non privati, collegamenti o chiavi di lunghezza errata. Se la chiave è danneggiata, fermare il servizio e recuperarla dalla copia sicura.
+
+Il backup SQLite e quello della configurazione escludono la chiave. Custodirne una copia separata e protetta. Per mantenere la continuità su un altro host ripristinarla prima di avviare il servizio. In sua assenza viene generata una nuova chiave. Lo storico resta disponibile e la prima osservazione di ogni messaggio genera una nuova revisione. La chiave degli archivi ha uno scopo diverso e non va riutilizzata.
+
+All'apertura di un database v5 precedente e durante backup e ripristino vengono ritirati gli identificativi non protetti, le relative etichette, impronte e firme delle schermate. Restano revisioni, coordinate e relazioni. La bonifica non modifica le copie già prodotte o eventuali residui su disco. Conservare i vecchi archivi in ambiente protetto secondo la politica di conservazione.
