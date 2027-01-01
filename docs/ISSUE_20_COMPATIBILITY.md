@@ -18,4 +18,6 @@ Il modello normalizzato distingue già evento, mercato, periodo, linea, selezion
 
 ## Estrazione delle risposte informative
 
-La prova test_price_not_selection separa i prezzi YES e NO della risposta dal lato scelto nel segnale. Il riferimento Telegram identifica il messaggio. Non prova che il mercato corrisponda alla selezione. Il lettore non compila la linea da una cifra presente nel testo libero e non attribuisce al messaggio un ID di mercato. Una risposta con link discordanti viene sospesa. Per il dizionario e il confronto semantico rimane aperta la #20.
+La prova test_price_not_selection separa i prezzi YES e NO della risposta dal lato scelto nel segnale. Il riferimento Telegram identifica il messaggio. Non prova che il mercato corrisponda alla selezione. Il lettore non compila la linea da una cifra presente nel testo libero e non attribuisce al messaggio un ID di mercato. Se il riferimento Telegram è valido, anche una risposta con link discordanti o più mercati resta correlated senza dati economici. Senza riferimento valido la consultazione viene sospesa. Per il dizionario e il confronto semantico rimane aperta la #20.
+
+Un link evento, un link mercato o una sola coppia YES/NO non consentono di identificare univocamente una selezione. Per passare a un dato economico attribuibile serviranno evidenze verificabili sul provider e un confronto univoco delle dimensioni applicabili, inclusi periodo, linea, partecipante ed esito. Nessuna deduzione dal percorso URL, dall'ordine dei valori o da una somiglianza testuale.

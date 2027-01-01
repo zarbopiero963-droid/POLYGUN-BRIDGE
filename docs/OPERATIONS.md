@@ -85,6 +85,23 @@ L'ID del proprietario viene associato al database al primo avvio, anche locale. 
 
 ## Lettura visibile facoltativa
 
-Per impostazione predefinita usare /markets ID o /markets URL. Per leggere anche l'ultimo messaggio già visibile, impostare localmente POLYGUN_VISIBLE_READS=1 nel file protetto e riavviare. Aprire personalmente la schermata desiderata. Senza argomento /markets cerca i link ammessi, /balance il saldo negoziabile, /portfolio gli aggregati e /orders il capitale impegnato. Il lettore non preme pulsanti e non cerca indietro nella cronologia. Il messaggio può essere vecchio. Verificare sempre updated_at e la chat originale. Se non ci sono dati riconoscibili non viene salvata alcuna istantanea.
+Per impostazione predefinita usare /markets ID o /markets URL. Per leggere anche l'ultimo messaggio già visibile, impostare localmente POLYGUN_VISIBLE_READS=1 nel file protetto e riavviare. Aprire personalmente la schermata desiderata. Senza argomento /markets cerca i link ammessi, /balance il saldo negoziabile, /portfolio gli aggregati e /orders il capitale impegnato. Il lettore non preme pulsanti e non cerca indietro nella cronologia. Verificare sempre updated_at e la chat originale. Se non ci sono dati riconoscibili non viene salvata alcuna istantanea.
 
 Il termine FloodWait di PolyGun resta nel database anche dopo il riavvio, inclusa la ricerca iniziale del bot. Trascorsa l'attesa, se offline usare /providers on polygun. Il limite RetryAfter delle notifiche è separato e persistente. Gli avvisi saltati durante l'attesa non vengono rimandati.
+
+### Età del messaggio visibile
+
+Le soglie sono una scelta prudenziale del bridge, senza garanzia di freschezza del provider. Mantenere sincronizzato l'orologio del sistema. Il controllo usa UTC e la data di invio originale. Una modifica può interessare solo la tastiera e non prolunga la validità.
+
+| Età alla lettura | Classificazione | Risultato |
+|---|---|---|
+| Da 0 a 60 secondi inclusi | Recente | Solo campi riconosciuti, con avviso e data del messaggio o dell'ultima modifica |
+| Oltre 60 secondi e fino a 15 minuti inclusi | Storico | Avviso senza valori |
+| Oltre 15 minuti | Scaduto | Avviso senza valori |
+| Data assente, senza fuso, non valida, anteriore al 14 agosto 2013 UTC o futura | Non verificabile | Avviso senza valori |
+
+Anche una modifica anteriore all'invio, futura o malformata rende il messaggio non verificabile. Nessuna tolleranza per date future. Per gli ultimi tre casi lo storico conserva la consultazione come unknown senza salvare un'istantanea. Aggiornare personalmente la schermata del provider. Un messaggio recente può contenere dati già vecchi alla fonte.
+
+### Risposte a /markets URL e /markets ID
+
+Un riferimento diretto valido prova solo la correlazione Telegram. Senza una mappatura verificata del mercato e della selezione, il gestionale indica correlated e non mostra né registra prezzi, volume o liquidità. Vale anche per link identici, più mercati o link discordanti. Una risposta priva di riferimento diretto valido rimane sospesa. Nessuna ripetizione automatica. Con la lettura visibile /markets senza argomento può elencare i link ammessi, senza associare loro prezzi.

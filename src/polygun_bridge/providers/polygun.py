@@ -2,8 +2,10 @@
 
 from telethon.errors import FloodWaitError
 
+from ..models import Freshness
 from ..polygun.fees import MIN_ORDER_USD
-from ..polygun.live import Reader
+from ..polygun.freshness import classify
+from ..polygun.live import MarketMismatch, Reader
 from ..polygun.navigation import OBSERVED, VERIFIED
 from ..polygun.navigation import UnverifiedButton as UnknownCallback
 from ..polygun.response import extract
@@ -45,8 +47,8 @@ class Provider:
             id="polygun",
             name="PolyGun",
             minimum=str(MIN_ORDER_USD),
-            adapter="2",
-            mapping="2-visible" if self.visible else "2",
+            adapter="3",
+            mapping="3-visible" if self.visible else "3",
             telegram_id=peer,
             docs="https://polygun.gitbook.io/polygun-docs/llms.txt",
             capabilities=capabilities,
@@ -87,10 +89,20 @@ class Provider:
             )
         except UnknownCallback:
             raise UnverifiedButton from None
+        except MarketMismatch:
+            return Result(state="correlated")
+
+        freshness = classify(reply) if visible else None
+        if visible and freshness != Freshness.RECENT:
+            return Result(state="unknown", freshness=freshness)
         try:
             payload = extract(action, reply, argument)
         except ValueError:
-            return Result(state="unknown")
+            payload = None
+        # No authenticated mapping resolves event, market, period, line,
+        # participant, selection and outcome. Never promote a URL echo.
+        if action == "markets" and argument is not None:
+            return Result(state="correlated")
         if payload:
-            return Result(state="received", payload=payload)
+            return Result(state="received", payload=payload, freshness=freshness)
         return Result(state="unknown" if visible else "correlated")

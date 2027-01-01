@@ -2,6 +2,7 @@
 
 import re
 from decimal import Decimal
+from enum import StrEnum
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -27,6 +28,13 @@ Probability = Annotated[Amount, Field(ge=0, le=1)]
 Key = Annotated[str, Field(min_length=1, max_length=256, pattern=r"\S")]
 
 
+class Freshness(StrEnum):
+    RECENT = "recente"
+    HISTORICAL = "storico"
+    EXPIRED = "scaduto"
+    UNVERIFIABLE = "con data non verificabile"
+
+
 class Record(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     # Only recognised numeric tokens, never the surrounding provider message.
@@ -46,6 +54,21 @@ class Selection(BaseModel):
     label: Key
     participant: Key | None = None
     outcome: Key | None = None
+
+
+class UnassignedQuote(Record):
+    """Syntactic numeric observation only. No target can be bound or persisted."""
+
+    kind: Literal["unassigned_quote"]
+    yes: Probability | None = None
+    no: Probability | None = None
+    liquidity: Positive | None = None
+    volume: Positive | None = None
+    event_id: None = None
+    market_id: None = None
+    period: None = None
+    line: None = None
+    selection: None = None
 
 
 class Market(Record):

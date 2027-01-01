@@ -24,3 +24,7 @@ Per una verifica separata dell'installazione con rete e CA di sistema usare `sh 
 ## Collaudi mancanti
 
 Con il proprietario verificare credenziali e 2FA, formati di risposta, effettiva disponibilità delle funzioni, notifiche private, disconnessioni, timer, riavvio reale e funzionamento H24. Nessun ordine, trasferimento, prelievo o esportazione di chiavi. PolyCopy resta disabilitato.
+
+## Seconda revisione della #23
+
+Il test del flusso /markets 1 ora richiede correlated e l'assenza del prezzo nel gestionale e nel database. L'aspettativa precedente accettava una coppia di prezzi dopo la sola conferma del link evento. test_recent_balance_dispatcher verifica separatamente il percorso positivo fino alla risposta protetta e all'istantanea di saldo. tests/test_read_evidence.py copre soglie temporali, date anomale, edit, prezzi non attribuibili, mercati multipli e ambiguità della selezione. I dati Telegram sono sintetici.

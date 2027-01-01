@@ -13,6 +13,10 @@ from .response import market_links
 from .wait import check_wait, defer
 
 
+class MarketMismatch(MenuMismatch):
+    """The direct Telegram reply is verified, but its links are ambiguous."""
+
+
 class Reader:
     def __init__(self, client, peer, service, *, managed=False):
         self.managed = managed
@@ -99,7 +103,8 @@ class Reader:
                     direct_reply(reply, self.peer.id, sent.id)
                     links = market_links(reply)
                     if links and links != [url]:
-                        raise MenuMismatch
+                        self.check()
+                        raise MarketMismatch
                     self.check()
                     self._record(request, cmd, url)
                 except BaseException:

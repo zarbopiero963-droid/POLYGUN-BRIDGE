@@ -5,7 +5,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import TypeAdapter
 
-from .models import AccountRecord, Market, MarketList, Statement
+from .models import AccountRecord, Market, MarketList, Statement, UnassignedQuote
 from .parsers.messages import unique
 
 # Shared read-only contract. A provider cannot introduce arbitrary bot commands.
@@ -18,7 +18,7 @@ READ_KINDS = MappingProxyType(
     }
 )
 
-schema = TypeAdapter(Market | AccountRecord | Statement | MarketList)
+schema = TypeAdapter(Market | AccountRecord | Statement | MarketList | UnassignedQuote)
 
 
 def normalize(raw: str):
@@ -46,6 +46,8 @@ def menu_status(expected, labels):
 
 def save(db, scope, raw, version, expected=None):
     record = normalize(raw)
+    if isinstance(record, UnassignedQuote):
+        raise TypeError("unassigned quote cannot be recorded")
     if expected and record.kind not in READ_KINDS.get(expected, ()):
         raise ValueError("unexpected record kind")
     key = uid(*scope, record.kind, record.original_id)

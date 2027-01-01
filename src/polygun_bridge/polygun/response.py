@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 from decimal import Decimal
 
 from ..mapping import normalize
@@ -21,7 +22,7 @@ KINDS = {
     "balance": "balance",
     "portfolio": "portfolio_summary",
     "orders": "orders_summary",
-    "markets": "market",
+    "markets": "unassigned_quote",
 }
 NUMBER = re.compile(r"(-?)(\$?)([0-9]+(?:\.[0-9]+)?)(?:\s*(USD|¢))?")
 
@@ -43,7 +44,7 @@ def market_links(message):
 def extract(action, message, url=None):
     text = message.raw_text
     timestamp = getattr(message, "edit_date", None) or getattr(message, "date", None)
-    if not text or not timestamp or not timestamp.tzinfo:
+    if not text or not isinstance(timestamp, datetime) or not timestamp.tzinfo:
         return None
     fields = {}
     originals = {}
@@ -83,10 +84,9 @@ def extract(action, message, url=None):
         fields[field] = sign + number
     if not fields:
         return None
-    if action == "markets":
-        if not valid_market(url):
-            return None
-        fields["url"] = url
+    # The URL is the request context, never evidence of a particular selection.
+    if action == "markets" and not valid_market(url):
+        return None
     payload = json.dumps(
         dict(
             kind=KINDS[action],

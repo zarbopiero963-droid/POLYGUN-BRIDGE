@@ -299,10 +299,13 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
         await runtime.run(router)
 
     asyncio.run(run())
-    assert "0.33" in answer.await_args.args[0]
+    assert "correlata" in answer.await_args.args[0]
+    assert "0.33" not in answer.await_args.args[0]
+    assert not router.db.execute("SELECT 1 FROM snapshots").fetchone()
     assert answer.await_args.kwargs["protect_content"]
     assert (
-        router.db.execute("SELECT state FROM consultations").fetchone()[0] == "received"
+        router.db.execute("SELECT state FROM consultations").fetchone()[0]
+        == "correlated"
     )
     conv.send_message.assert_awaited_once_with(URL, link_preview=False)
 
@@ -475,3 +478,58 @@ def test_gate_released_only_while_connected(router, tmp_path, monkeypatch):
     with pytest.raises(ConnectionError):
         asyncio.run(runtime.readiness(router.db, lambda: False))
     assert not list(tmp_path.glob("ready-*"))
+
+
+def test_recent_balance_dispatcher(router, monkeypatch):
+    from aiogram.types import Chat, Update, User
+    from aiogram.types import Message as Incoming
+
+    from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
+
+    async def simulate():
+        client = MagicMock()
+        client.get_entity = AsyncMock(
+            return_value=NS(id=7, username="synthetic", bot=True)
+        )
+        client.get_messages = AsyncMock(
+            return_value=[message("Tradable Balance: $0.33")]
+        )
+        reg = configured(
+            client,
+            router.service,
+            {
+                "POLYGUN_BOT_USERNAME": "synthetic",
+                "POLYGUN_BOT_ID": "7",
+                "POLYGUN_VISIBLE_READS": "1",
+            },
+        )
+        await reg.start()
+        bot, dp = build_dispatcher(router, "8:offline", reg)
+        answer = AsyncMock()
+        monkeypatch.setattr(Incoming, "answer", answer)
+        try:
+            cmd = Incoming(
+                message_id=3,
+                date=datetime.now(UTC),
+                chat=Chat(id=1, type="private"),
+                from_user=User(id=1, is_bot=False, first_name="test"),
+                text="/balance",
+            )
+            await dp.feed_update(bot, Update(update_id=1, message=cmd))
+            assert "recente" in answer.await_args.args[0]
+            assert "0.33" in answer.await_args.args[0]
+            assert answer.await_args.kwargs["protect_content"]
+            assert (
+                router.db.execute("SELECT state FROM consultations").fetchone()[0]
+                == "received"
+            )
+            assert (
+                router.db.execute("SELECT kind FROM snapshots").fetchone()[0]
+                == "balance"
+            )
+            client.conversation.assert_not_called()
+        finally:
+            await reg.shutdown()
+            await bot.session.close()
+
+    asyncio.run(simulate())

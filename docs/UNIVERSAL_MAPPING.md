@@ -22,6 +22,8 @@ Questi campi appartengono al contratto dati. Il parser attuale non ricava una se
 
 ## Letture informative PolyGun
 
-Le mappature 2 e 2-visible conservano in original.quoted_values soltanto token numerici con unità riconosciute. La normalizzazione usa stringhe decimali, converte i centesimi di dollaro in dollari e conserva la precisione. La data proviene dal messaggio o dalla modifica. L'ID originale identifica il messaggio nella chat del provider. Gli aggregati portfolio_summary e orders_summary non identificano posizioni o ordini singoli. La lista market_list contiene soltanto link ammessi.
+Le mappature 3 e 3-visible conservano in original.quoted_values soltanto token numerici con unità riconosciute. La normalizzazione usa stringhe decimali, converte i centesimi di dollaro in dollari e conserva la precisione. La data proviene dal messaggio o dalla modifica. L'ID originale identifica il messaggio nella chat del provider. Gli aggregati portfolio_summary e orders_summary non identificano posizioni o ordini singoli. La lista market_list contiene soltanto link ammessi.
 
 I test usano righe con etichetta, due punti e valore. L'unità deve essere esplicita, in dollari o USD, oppure in centesimi con ¢ per YES e NO. Valori duplicati o ambigui non producono istantanee. La sintassi resta da verificare su risposte autentiche.
+
+I token economici di una risposta a un URL possono essere analizzati come unassigned_quote. Questo modello transitorio non accetta URL, ID di evento o mercato, periodo, linea né selezione valorizzati. Non è ammesso da save, neppure senza azione attesa. Il registro riceve soltanto correlated. Il modello Market resta disponibile per dati identificati da una futura mappatura verificata. Le istantanee delle versioni precedenti non vengono cancellate né rivalidate. Non considerarle prova di una selezione verificata.

@@ -725,3 +725,5 @@ L04 | 11 | Preferenze e invio | notifications/delivery.py | test_notifications, 
 L05 | 21 | Installazione e backup | scripts/install.sh, scripts/backup.sh | linux-offline.sh | sost. #10 | implementato | container offline | systemctl simulato | E
 L06 | 23 | Riavvio e recupero | scripts/activate.py | test_activation | sost. #10 | collegato | simulazione | finestra prima del polling | E
 L07 | 7 | Separare prezzi e selezione | models.py, polygun/response.py | test_price_not_selection | sost. #10 | parziale | sintetica | dizionario e risoluzione nella #20 | C
+L08 | 7,10 | Validità temporale letture passive | polygun/freshness.py, providers/polygun.py | test_age_boundary, test_visible_invalid_times, test_recent_balance_dispatcher | #23 | collegato | sintetica | età del messaggio, aggiornamento alla fonte non garantito | C
+L09 | 7,10 | Correlazione distinta da attribuzione economica | polygun/response.py, models.py, mapping.py, providers/registry.py | test_only_telegram_correlation, test_quote_has_no_target_and_cannot_be_saved | #23 | blocco attivo | sintetica | risoluzione semantica da completare nella #20 | C
