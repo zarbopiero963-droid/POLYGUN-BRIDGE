@@ -2,12 +2,14 @@
 
 import asyncio
 import sqlite3
+import ssl
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from aiogram.types import Chat, Message, Update, User
+from telethon import errors
 
 from polygun_bridge.cli import main
 from polygun_bridge.database.store import Database, create_schema_reference
@@ -523,6 +525,289 @@ def test_retry_limit_and_identity(router, monkeypatch):
         assert slot.denied and not slot.retry_at
         reg.retry_due()
         assert slot.reconnect is None
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    import time
+
+    seconds = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: seconds[0])
+    monkeypatch.setattr(asyncio, "sleep", AsyncMock())
+    return seconds
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OSError(),
+        EOFError(),
+        ConnectionResetError(),
+        RuntimeError(),
+        errors.ServerError(None, "temporary"),
+        errors.TimedOutError(None, "timeout"),
+        errors.RpcCallFailError(None),
+    ],
+)
+def test_recover_transport(router, clock, error):
+    async def simulate():
+        reg = router.registry
+        a, b = reg.slots.values()
+        a.adapter.connect.side_effect = error
+        await reg.connect("a")
+        await reg.connect("b")
+        assert b.connected and not a.connected
+        assert a.retry_at == clock[0] + 30 and a.failures == 1
+        clock[0] = a.retry_at
+        reg.retry_due()
+        await a.reconnect
+        assert a.retry_at == clock[0] + 60 and a.failures == 2
+        a.adapter.connect.side_effect = None
+        clock[0] = a.retry_at
+        reg.retry_due()
+        await a.reconnect
+        assert a.connected and not a.failures and not a.retry_at
+        b.adapter.connect.assert_awaited_once()
+        b.adapter.close.assert_not_awaited()
+        a.adapter.read.assert_not_awaited()
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+@pytest.mark.parametrize(
+    "error,denied",
+    [
+        (PermissionError(), True),
+        (errors.SessionRevokedError(None), True),
+        (errors.AuthKeyDuplicatedError(None), True),
+        (ValueError(), False),
+        (errors.BadRequestError(None, "invalid"), False),
+        (ssl.SSLCertVerificationError(), False),
+    ],
+)
+def test_stop_nonrecoverable(router, clock, error, denied):
+    async def simulate():
+        reg = router.registry
+        a = reg.slots["a"]
+        a.adapter.connect.side_effect = error
+        await reg.connect("a")
+        assert a.denied is denied and a.permanent is not denied
+        assert not a.retry_at
+        clock[0] += 10000
+        reg.retry_due()
+        await reg.connect("a")
+        assert a.reconnect is None
+        a.adapter.connect.assert_awaited_once()
+        a.adapter.connect.side_effect = None
+        await reg.set_enabled(1, "a", True)
+        assert a.connected and not a.permanent and not a.denied
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+@pytest.mark.parametrize("phase", ["connect", "read", "reactivate"])
+def test_failed_release_recovery(router, clock, phase):
+    async def simulate():
+        reg = router.registry
+        a, b = reg.slots.values()
+        await reg.connect("b")
+        a.adapter.close.side_effect = [OSError, RuntimeError, None, None]
+        if phase == "connect":
+            a.adapter.connect.side_effect = [ConnectionError, None]
+            await reg.connect("a")
+        else:
+            await reg.connect("a")
+            if phase == "read":
+                a.adapter.read.side_effect = errors.ServerError(None, "timeout")
+                with pytest.raises(errors.ServerError):
+                    await reg.consult(1, "/markets 1")
+            else:
+                await reg.set_enabled(1, "a", False)
+                await reg.set_enabled(1, "a", True)
+        assert a.close_failed and not a.connected and a.retry_at > clock[0]
+        while a.adapter.close.await_count < 3:
+            assert a.adapter.connect.await_count == 1 and a.retry_at > clock[0]
+            clock[0] = a.retry_at
+            reg.retry_due()
+            await a.reconnect
+        assert a.connected and not a.close_failed and b.connected
+        assert a.adapter.read.await_count == int(phase == "read")
+        b.adapter.close.assert_not_awaited()
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+@pytest.mark.parametrize("phase", ["connect", "read", "adapter"])
+def test_mandatory_wait_survives_restart(router, clock, phase):
+    async def simulate():
+        reg = router.registry
+        a = reg.slots["a"]
+        limit = clock[0] + 300
+        exc = errors.FloodPremiumWaitError(None, capture=300)
+        if phase == "connect":
+            a.adapter.connect.side_effect = exc
+            await reg.connect("a")
+        elif phase == "read":
+            await reg.connect("a")
+            a.adapter.read.side_effect = exc
+            with pytest.raises(errors.FloodError):
+                await reg.consult(1, "/markets 1")
+        else:
+            a.adapter.retry_at = lambda: limit
+            await reg.connect("a")
+            a.adapter.retry_at = lambda: 0
+        attempts = a.adapter.connect.await_count
+        assert a.mandatory == a.retry_at == limit
+        await reg.set_enabled(1, "a", False)
+        await reg.set_enabled(1, "a", True)
+        assert a.adapter.connect.await_count == attempts
+        await reg.shutdown()
+        db = Database(router.db.path)
+        try:
+            app = boot(db, 1)
+            app.service.resume(1)
+            new = Registry(app.service)
+            adapter = Probe("a")
+            new.register(adapter)
+            a = new.slots["a"]
+            assert a.mandatory == a.retry_at == limit
+            db.set_setting("mandatory_wait/a/1", str(limit - 10))
+            clock[0] = limit - 1
+            await new.set_enabled(1, "a", True)
+            assert float(db.get_setting("mandatory_wait/a/1")) == limit
+            db.set_setting("mandatory_wait/a/1", str(limit + 10))
+            clock[0] = limit
+            new.retry_due()
+            await a.reconnect
+            assert a.retry_at == limit + 10
+            adapter.connect.assert_not_awaited()
+            clock[0] += 10
+            new.retry_due()
+            await a.reconnect
+            adapter.connect.assert_awaited_once()
+            adapter.read.assert_not_awaited()
+            assert a.connected and not a.retry_at
+            assert history(router) == (
+                [(1, "suspended", None)] if phase == "read" else []
+            )
+            await new.shutdown()
+        finally:
+            db.close()
+
+    asyncio.run(simulate())
+
+
+@pytest.mark.parametrize(
+    "key", ["telegram/flood/7", "reader_until", "reader_until/polygun/1"]
+)
+def test_legacy_and_peer_wait(router, clock, key):
+    async def simulate():
+        client = SimpleNamespace(
+            get_entity=AsyncMock(
+                return_value=SimpleNamespace(bot=True, id=7, username="offline")
+            )
+        )
+        router.db.set_setting(key, str(clock[0] + 120))
+        reg = configured(
+            client,
+            router.service,
+            {"POLYGUN_BOT_USERNAME": "offline", "POLYGUN_BOT_ID": "7"},
+        )
+        await reg.set_enabled(1, "polygun", True)
+        slot = reg.slots["polygun"]
+        assert slot.retry_at == clock[0] + 120
+        client.get_entity.assert_not_awaited()
+        clock[0] += 120
+        reg.retry_due()
+        await slot.reconnect
+        client.get_entity.assert_awaited_once()
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+def test_deadline_source_error_and_extension(router, clock):
+    async def simulate():
+        reg = router.registry
+        a = reg.slots["a"]
+        limit = clock[0] + 120
+        a.adapter.retry_at = lambda: limit
+        await reg.connect("a")
+
+        def broken():
+            raise OSError
+
+        a.adapter.retry_at = broken
+        await reg.set_enabled(1, "a", True)
+        assert a.retry_at >= limit
+        a.adapter.retry_at = lambda: 0
+        await reg.set_enabled(1, "a", True)
+        a.adapter.connect.assert_not_awaited()
+        clock[0] = limit
+        reg.retry_due()
+        await a.reconnect
+        assert a.connected and not a.mandatory
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-5", "malformed"])
+def test_invalid_deadline_fails_closed(router, value):
+    async def simulate():
+        reg = router.registry
+        a, b = reg.slots.values()
+        router.db.set_setting("mandatory_wait/a/1", value)
+        await reg.set_enabled(1, "a", True)
+        await reg.connect("b")
+        assert a.permanent and not a.connected and b.connected
+        a.adapter.connect.assert_not_awaited()
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+def test_retry_after_during_connection_cycle(router, clock):
+    async def simulate():
+        reg = router.registry
+        a = reg.slots["a"]
+        error = OSError()
+        error.retry_after = 80
+        a.adapter.connect.side_effect = [error, None]
+        await reg.connect("a")
+        assert a.retry_at == clock[0] + 80
+        assert float(router.db.get_setting("mandatory_wait/a/1")) == a.retry_at
+        await reg.set_enabled(1, "a", True)
+        a.adapter.connect.assert_awaited_once()
+        clock[0] += 80
+        reg.retry_due()
+        await a.reconnect
+        assert a.connected
+        a.adapter.read.assert_not_awaited()
+        await reg.shutdown()
+
+    asyncio.run(simulate())
+
+
+def test_read_auth_failure_never_replayed(router, clock):
+    async def simulate():
+        reg = router.registry
+        a = reg.slots["a"]
+        await reg.connect("a")
+        a.adapter.read.side_effect = errors.SessionRevokedError(None)
+        with pytest.raises(errors.UnauthorizedError):
+            await reg.consult(1, "/markets 1")
+        clock[0] += 10000
+        reg.retry_due()
+        assert a.denied and not a.connected and a.reconnect is None
+        a.adapter.read.assert_awaited_once()
+        assert history(router) == [(1, "suspended", None)]
         await reg.shutdown()
 
     asyncio.run(simulate())

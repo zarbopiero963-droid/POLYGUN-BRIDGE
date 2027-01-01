@@ -133,3 +133,9 @@ Nella chat privata del proprietario selezionare il provider con `/providers sele
 5. Con `/notify EVENTO on` o `off` configurare anche keyboard_changed, menu_ambiguous, provider_offline, provider_recovered e flood_wait. Un limite esplicito del bot gestionale accorpa per tipo le notifiche differite. Il monitor ne riprende una per ciclo e ricontrolla le preferenze. Un timeout con esito incerto può comportare la perdita della notifica.
 
 Per la ricerca tramite URL, evitare una conversazione in attesa di input. Il bridge rifiuta l'invio in presenza di richieste esplicite di risposta, messaggi uscenti, inoltrati o indicatori sensibili riconosciuti. Lo stato interno del bot remoto non è osservabile integralmente.
+
+### Diagnostica del recupero automatico
+
+Usare `/connections` per controllare il provider. Dopo errori transitori il monitor riprova la connessione con intervalli crescenti da 30 a 900 secondi dopo il ciclo iniziale. Una lettura interrotta da un errore di rete lascia almeno cinque secondi prima del recupero automatico. Se la chiusura fallisce il monitor ritenta il rilascio, senza aprire una seconda connessione mentre restano risorse da chiudere. Pausa e arresto impediscono la pianificazione automatica.
+
+In caso di identità rifiutata o configurazione non valida, verificare localmente sessione, identità, configurazione e orologio. Dopo la correzione usare `/providers on ID` oppure riavviare se è cambiato l'ambiente. Il comando non annulla le scadenze obbligatorie, neppure dopo disattivazione o riavvio. Non modificare manualmente le scadenze in SQLite. Il recupero non ripete le consultazioni sospese. Prima di un eventuale `/retry` verificare personalmente l'esito nella chat del provider.
