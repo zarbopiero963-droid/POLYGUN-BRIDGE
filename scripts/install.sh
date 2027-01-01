@@ -18,7 +18,10 @@ install -d -m 700 /etc/polygun-bridge
 release=$(mktemp -d "$prefix/release.XXXXXXXX")
 chmod 755 "$release"
 "$PY" -m venv "$release"
-"$release/bin/python" -m pip install .
+build=$(mktemp -d)
+trap 'rm -rf "$build"' EXIT
+cp -R src pyproject.toml "$build/"
+"$release/bin/python" -m pip install "$build"
 "$release/bin/python" -m pip check
 runuser -u polygun -- "$release/bin/polygun-bridge" init-db "$data/bridge.sqlite"
 envfile=/etc/polygun-bridge/bridge.env

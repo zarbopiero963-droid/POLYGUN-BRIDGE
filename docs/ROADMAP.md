@@ -1,0 +1,29 @@
+# Roadmap numerata e subentro
+
+La sostitutiva della #4 parte da main 50ac3c0. Mantiene i controlli delle #1, #18 e #19 e aggiunge il rollback sul fallimento immediato di systemctl. Restano aperte la prova reale e la verifica dei guasti tardivi. Il prospetto seguente è storico.
+
+1. **0.5.1 · #2 · PR #4**. Ripristinare gli import, integrare ricezione e controllo, verificare stato persistente, sicurezza e manutenzione offline. Revisione indipendente sullo SHA della PR. Il riferimento ufficiale resta main.
+2. **0.5.2 · regressioni offline**. Estendere formati per fonte, gestione degli inoltri tra fonti e conservazione dati. Coprire tutte le notifiche, gli errori autenticazione e i guasti di storage. Estendere le prove sintetiche Aiogram e svolgere il collaudo di carico.
+3. **0.6 · #6**. Provare unità e timer su VM pulite, interruzione durante aggiornamento, rollback successivo al riavvio, ripristino a freddo e rotazione chiavi. Completare il rapporto di installazione.
+4. **0.6 · #5**. Dopo la fase offline, con il titolare verificare autenticazione, accessi alle fonti e limiti Telegram. Validare separatamente i menu PolyGun, messaggi modificati, risposta inattesa, campi economici e tipologie di mercato. Conservare solo esempi autorizzati e depurati. Nessun ordine.
+5. **1.0**. Prova H24 e riavvio controllato, verifica di conformità privata, rapporto dei requisiti effettivamente collaudati e revisione indipendente positiva prima del merge. Eventuali operazioni personali restano esterne.
+
+## Verifica delle undici anomalie su d60e4d13a116e63e248a6858863a75d72d8629c2
+
+Il branch era avanti di sei commit e 45 file rispetto all'antenato 93defb5. Nessun test tracciato, pytest senza raccolta. Import mancanti per parsers.messages e management_bot.commands. Le dichiarazioni storiche in ACTIVITY non sono prove riproducibili.
+
+| N. | Riscontro iniziale | PR #4 e limiti |
+|---|---|---|
+|1|Loop sleep senza client|Runtime asincrono, sessione autorizzata, identità verificate, arresto congiunto. Prova sintetica|
+|2|Solo RecordingReceiver|NewMessage filtrato per chat e stato. Permessi reali da provare|
+|3|Solo FakeTransport|Reader Telethon esplicito, callback esatte e URL. Mancano interpretazione delle schermate e modifiche in linea|
+|4|Sottostringa nel dominio|Lista stretta di URL HTTPS. Query e URL localizzati esclusi|
+|5|python3 generico e utente assente|3.12 esplicito, account di servizio, pacchetto installato. Debian richiede 3.12 già disponibile|
+|6|Solo pytest|Installazione pacchetto e pip check in Actions|
+|7|start automatico azzerava la pausa|boot non riattiva e sospende richieste interrotte|
+|8|Copia SQLite in chiaro|Fernet, chiave separata, configurazione e DB, ripristino in pausa. Timer da provare|
+|9|Copia singolo file|Cambio release e recupero DB su eccezione del controllo offline. Resta il guasto dopo lo start|
+|10|Nessun test presente|Suite in tests/test_bridge.py e prove container. Fasi autentiche aperte|
+|11|.gitignore identico a #1, SECURITY.md con paragrafo aggiuntivo obsoleto|PR basata su dev/offline-bridge-0.5 senza toccare questi due file. Allineare il paragrafo sui backup prima dell'integrazione in main|
+
+La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf40c9f5a8f. Nessun merge eseguito.

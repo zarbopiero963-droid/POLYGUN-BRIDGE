@@ -31,4 +31,12 @@ def build_telethon_client(api_id: int, api_hash: str, session_path: str):
     except FileExistsError:
         pass
     assert_session_private(file)
-    return TelegramClient(file, api_id, api_hash)
+    return TelegramClient(
+        file,
+        api_id,
+        api_hash,
+        connection_retries=5,
+        retry_delay=5,
+        request_retries=0,
+        flood_sleep_threshold=0,
+    )

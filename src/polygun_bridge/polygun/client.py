@@ -1,6 +1,6 @@
 """PolyGun chat adapter.
 
-A transport only sends an already-documented button label or a Polymarket URL
+A transport only sends a verified callback or a Polymarket URL
 and returns the next text messages. It must not invent menu steps.
 Live buy/sell is refused in this build: orders stay awaiting_user_confirm.
 """
@@ -11,15 +11,19 @@ from typing import Protocol
 
 from polygun_bridge.parsers.messages import valid_market
 from polygun_bridge.polygun.catalog import (
-    INFO_ACTIONS,
     LiveTradeRefused,
     MenuMismatch,
 )
 
+from .navigation import select_button
+
 
 class ReadTransport(Protocol):
+    peer_id: int
+    buttons: list
+
     def send_text(self, text: str) -> str: ...
-    def click(self, label: str) -> str: ...
+    def click(self, data: bytes) -> str: ...
 
 
 class PolyGunClient:
@@ -27,9 +31,13 @@ class PolyGunClient:
         self.transport = transport
 
     def consult(self, action: str) -> str:
-        if action not in INFO_ACTIONS:
-            raise MenuMismatch(f"unknown informational action: {action}")
-        return self.transport.click(INFO_ACTIONS[action])
+        button, validate = select_button(
+            self.transport.peer_id, action, self.transport.buttons
+        )
+        reply = self.transport.click(button.data)
+        if validate(reply) is not True:
+            raise MenuMismatch
+        return reply
 
     def open_market_url(self, url: str) -> str:
         if not valid_market(url):

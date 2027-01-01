@@ -1,40 +1,219 @@
-"""Long-running entry. Refuses to start without an owner id. Does not log secrets.
-
-This baseline has no network event loop. Fail closed if network mode is requested.
-"""
-
-from __future__ import annotations
-
+import asyncio
+import logging
 import os
 import time
+from pathlib import Path
 
-from polygun_bridge.core.logging_setup import configure_logging
-from polygun_bridge.core.service import BridgeService
-from polygun_bridge.database.store import Database
+from telethon import events
+
+from .core.logging_setup import configure_logging
+from .core.service import BridgeService
+from .database.store import Database
+from .management_bot.aiogram_bind import build_dispatcher
+from .management_bot.commands import ManagementRouter
+from .monitoring.host import snapshot
+from .polygun.live import Reader
+from .queue.intake import Intake
+from .security.access import assert_owner
+from .telegram.receiver import build_telethon_client
+from .telegram.wiring import assert_session_private, network_allowed
 
 
-def main() -> None:
-    log = configure_logging()
-    owner = os.environ.get("POLYGUN_OWNER_ID", "").strip()
-    db_path = os.environ.get("POLYGUN_DB", "/var/lib/polygun-bridge/bridge.sqlite")
-    if not owner.isascii() or not owner.isdigit() or int(owner) <= 0:
-        raise SystemExit("POLYGUN_OWNER_ID is required and must be numeric")
-    if os.environ.get("POLYGUN_ENABLE_NETWORK") == "1":
-        raise SystemExit("Network mode unavailable in this offline build")
-    db = Database(db_path)
-    service = BridgeService(db, owner_id=int(owner))
+def boot(db, owner):
+    assert_owner(owner, owner)
+    db.execute(
+        "UPDATE requests SET state='suspended' WHERE state IN ('uncertain','in_progress')"
+    )
+    db.commit()
+    return ManagementRouter(BridgeService(db, owner))
+
+
+def positive_id(key):
+    value = os.environ.get(key, "")
+    if not value.isascii() or not value.isdigit() or len(value) > 19 or int(value) <= 0:
+        raise ValueError(key)
+    return int(value)
+
+
+def client_from_env():
+    env = os.environ
+    path = Path(env["TELEGRAM_SESSION_PATH"])
+    if (
+        not path.is_absolute()
+        or path.suffix != ".session"
+        or path.resolve() != path
+        or path.parent.stat().st_mode & 0o077
+    ):
+        raise PermissionError
+    assert_session_private(str(path))
+    return build_telethon_client(
+        positive_id("TELEGRAM_API_ID"), env["TELEGRAM_API_HASH"], str(path)
+    )
+
+
+async def run(router):
+    owner = router.service.owner_id
+    expected = positive_id("POLYGUN_BOT_ID")
+    username = os.environ["POLYGUN_BOT_USERNAME"].removeprefix("@")
+    if (
+        not username
+        or not username.isascii()
+        or not username.replace("_", "").isalnum()
+    ):
+        raise PermissionError
+    client = client_from_env()
     try:
-        db.execute(
-            "UPDATE requests SET state='suspended' WHERE state IN ('uncertain','in_progress')"
+        async with asyncio.timeout(45):
+            await client.connect()
+            if not await client.is_user_authorized():
+                raise PermissionError
+            me = await client.get_me()
+            assert_owner(me.id, owner)
+            if getattr(me, "bot", False):
+                raise PermissionError
+            peer = await client.get_entity("@" + username)
+        if (
+            not peer.bot
+            or type(peer.id) is not int
+            or peer.id != expected
+            or peer.id == owner
+            or peer.username.casefold() != username.casefold()
+        ):
+            raise PermissionError
+        bot, dp = build_dispatcher(
+            router,
+            os.environ["MANAGEMENT_BOT_TOKEN"],
+            Reader(client, peer, router.service),
         )
-        db.commit()
-        if not service.status()["emergency_stop"]:
-            service.start(int(owner))
-        log.info("offline_loop_started")
-        while service.status()["running"] and not service.status()["emergency_stop"]:
-            time.sleep(2)
+        router.connected = client.is_connected
+        intake = Intake(router.db, router.sources)
+
+        async def notify(key):
+            if router.prefs.enabled(key):
+                try:
+                    async with asyncio.timeout(5):
+                        await bot.send_message(owner, key)
+                except Exception:  # noqa: BLE001 - prevent disclosure of transport and login data
+                    configure_logging().warning("notification_failure")
+
+        router.notify = notify
+
+        async def monitor():
+            previous = []
+            while True:
+                alarms = snapshot().alarms(**router.thresholds())
+                if alarms and alarms != previous:
+                    await notify("vps_resources")
+                previous = alarms
+                await asyncio.sleep(60)
+
+        @client.on(events.NewMessage())
+        async def receive(event):
+            if (
+                type(event.chat_id) is not int
+                or type(event.id) is not int
+                or event.id <= 0
+            ):
+                return
+            chat = str(event.chat_id)
+            if (
+                getattr(event, "sender_id", None) in (peer.id, bot.id, 777000)
+                or event.chat_id in (peer.id, bot.id, 777000)
+                or (event.out and event.chat_id != owner)
+                or not router.sources.is_authorized(chat)
+            ):
+                return
+            state = router.service.status()
+            if state["paused"] or state["emergency_stop"] or not state["running"]:
+                return
+            result = intake.accept(
+                source_telegram_id=chat,
+                telegram_message_id=event.id,
+                body=event.raw_text or "",
+                received_at=event.date,
+            )
+            await notify("message_received")
+            await notify(
+                {
+                    "queued": "message_parsed",
+                    "duplicate": "duplicate",
+                    "suspended": "market_unknown",
+                }.get(result["state"], "message_rejected")
+            )
+
+        try:
+            if bot.id in (peer.id, owner):
+                raise PermissionError
+            await notify("service_start")
+            watchdog = asyncio.create_task(monitor())
+            poll = asyncio.create_task(dp.start_polling(bot, close_bot_session=False))
+            try:
+                await asyncio.wait(
+                    [poll, watchdog, client.disconnected],
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if watchdog.done():
+                    await watchdog
+                if not poll.done():
+                    await notify("telegram_disconnect")
+                    raise ConnectionError
+                await poll
+                return router.restart
+            finally:
+                watchdog.cancel()
+                poll.cancel()
+                await asyncio.gather(poll, watchdog, return_exceptions=True)
+                await notify("service_stop")
+        finally:
+            await bot.session.close()
     finally:
-        db.close()
+        await client.disconnect()
+
+
+def main():
+    os.umask(0o077)
+    logging.getLogger().handlers = [logging.NullHandler()]
+    log = configure_logging()
+    mode = os.environ.get("POLYGUN_ENABLE_NETWORK", "")
+    if not mode:
+        log.info("network_disabled")
+        return
+    if mode not in ("0", "1"):
+        raise SystemExit("invalid network mode")
+    try:
+        owner = positive_id("POLYGUN_OWNER_ID")
+    except ValueError:
+        raise SystemExit("POLYGUN_OWNER_ID must be a positive integer") from None
+    try:
+        path = Path(os.environ["POLYGUN_DB"])
+        if (
+            not path.is_absolute()
+            or path.resolve() != path
+            or ".session" in path.name.casefold()
+        ):
+            raise PermissionError
+        assert_session_private(str(path))
+        db = Database(path)
+        try:
+            router = boot(db, owner)
+            if not network_allowed():
+                service = router.service
+                if not service.status()["emergency_stop"]:
+                    service.start(owner)
+                while (
+                    service.status()["running"]
+                    and not service.status()["emergency_stop"]
+                ):
+                    time.sleep(2)
+                return
+            restart = asyncio.run(run(router))
+        finally:
+            db.close()
+        if restart:
+            raise SystemExit(75)
+    except Exception:  # noqa: BLE001 - prevent disclosure of transport and login data
+        log.error("runtime_failure")
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

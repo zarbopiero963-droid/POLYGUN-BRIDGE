@@ -1,0 +1,17 @@
+# Compatibilità del runtime con la [issue #20](https://github.com/zarbopiero963-droid/POLYGUN-BRIDGE/issues/20)
+
+La #21 recupera la consultazione manuale del link. Lo stato `accepted` del parser indica che il link supera i controlli locali. Non conferma mercato, selezione o esito. Nessuna richiesta viene convertita in ordine.
+
+## Riscontri riproducibili
+
+Eseguire `python -m pytest tests/test_issue20_compatibility.py` sul pacchetto installato. Sono prove del comportamento corrente, da aggiornare quando verrà implementato il contratto della #20.
+
+| Ingresso | Comportamento attuale | Lavoro residuo |
+|---|---|---|
+| Esempio strutturato della #20 | Il percorso localizzato /it/sports/ viene respinto. Con /event/test passa solo il link perché le chiavi del testo sono minuscole e senza spazi. | Verificare le rotte ufficiali e interpretare le chiavi senza perdere campi. |
+| Link ammesso seguito da Over 2.5 YES | Viene estratto il link. Il parser scambia anche https per una chiave e inserisce il resto della riga nel campo spurio `https`, senza strutturare la selezione. | Separare periodo, linea, selezione, partecipante ed esito. |
+| JSON piatto | Conserva campi espliciti, anche esiti non verificati. Controlla con Decimal amount, price e odds. | Dare un significato a valuta, probabilità, quote decimali e americane, tipo di ordine, prezzo massimo e conflitti. |
+| Configurazione per fonte | Registro, attivazione e formato auto/json/text. Il formato text può ancora riconoscere JSON. | Lingue, alias, valori predefiniti, limiti, durata e precedenza esplicita per fonte. |
+| Coda e storico | Scarto per stesso ID o contenuto nella fonte, finestra fissa di un'ora, motivazioni persistenti. | Gestire revisioni dei segnali, conflitti, validità e deduplicazione configurabili. |
+
+Mancano il modello normalizzato, il dizionario sportivo e non sportivo, la verifica univoca mediante catalogo reale e il riepilogo al proprietario. Non dedurre l'opposto da NO. Occorre verificare regole, rimborsi, annullamenti, stato evento e disponibilità del mercato. Nella PR dedicata serviranno casi multilingue, più fonti indipendenti, ambiguità, scadenze, limiti e risposte sintetiche prima dei collaudi autentici. Nessuna modifica alle altre PR.
