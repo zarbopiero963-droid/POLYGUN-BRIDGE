@@ -902,3 +902,11 @@ Dopo la selezione del provider, usare `/menus` e scegliere una schermata. I puls
 Il proprietario configura ogni fonte con `/sources format ID standard` e `/signals ID`. Per leggere gli ultimi ingressi usa `/signal`, poi `/signal ID` per il dettaglio. Il formato automatico riconosce anche `https://polymarket.com/it/sports/demo/match + Over 2.5 YES` (esempio sintetico). L'esito YES si riferisce alla selezione Over. Il link da solo non identifica il mercato.
 
 I segnali restano sospesi. La verifica locale richiede un catalogo economico verificato per provider, account e versione. PolyGun non dispone ancora di mapping autentici abilitati. Nessun segnale invia ordini o preme pulsanti. Consultare [sintassi, limiti ed esempi](docs/ISSUE_20_COMPATIBILITY.md).
+
+### Gestione guidata da Telegram
+
+Nella chat privata del gestionale inviare `/menu` o `/start`. Aprire **Fonti Telegram → Nuova fonte** per verificare l'ID e creare una fonte sospesa. Da **Parser** si può costruire una regola da un esempio, provarla, salvarla e ripristinare una revisione. Da **Provider** si possono creare profili informativi passivi, verificarne identità e formato direttamente su Telegram e associarli alle fonti. I percorsi guidati non richiedono JSON.
+
+Il gestionale resta disponibile con la ricezione ferma. **Stop emergenza** blocca immediatamente il motore. **Settings → Sblocca** richiede conferma e lascia il sistema in pausa. Per riattivare la ricezione scegliere **Riprendi**. Il pannello non ha privilegi di amministrazione Linux.
+
+[Manuale passo per passo](docs/TELEGRAM_PANEL.md) · [Matrice completa della issue #20](docs/ISSUE_20_MATRIX.md)

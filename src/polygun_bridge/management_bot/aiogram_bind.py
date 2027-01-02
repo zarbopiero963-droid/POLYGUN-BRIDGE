@@ -15,6 +15,7 @@ from aiogram.types import (
 from ..providers.base import UnverifiedButton
 from ..security.access import AccessDenied, assert_owner
 from .commands import COMMANDS, INFO, MENU
+from .console import Console
 
 
 def command_names():
@@ -110,6 +111,7 @@ def history_links(result):
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
+    console = Console(router, reader, bot.id)
 
     def keyboard():
         available = reader.actions(buttons=True) if reader else set()
@@ -201,16 +203,64 @@ def build_dispatcher(router, token, reader=None):
                 result, reply_markup=local_pages(reader, number), protect_content=True
             )
 
+    @dispatcher.callback_query(F.data.startswith("ui:"))
+    async def on_panel(query):
+        if not local_owner(query):
+            return
+        await query.answer()
+        body, markup = await console.dispatch(query.from_user.id, token=query.data)
+        await query.message.answer(
+            body,
+            reply_markup=markup,
+            protect_content=True,
+            disable_web_page_preview=True,
+        )
+        if router.restart:
+            await dispatcher.stop_polling()
+
     @dispatcher.message()
     async def on_command(message):
         if not private_owner(message, router.service.owner_id) or not message.text:
             return
         actor = message.from_user.id
-        text = MENU.get(message.text, message.text)
+        text = MENU.get(message.text, message.text).strip()
         if (
             text not in ("/stop", "/emergency", "/pause")
             and abs((datetime.now(UTC) - message.date).total_seconds()) > 120
         ):
+            return
+        if text in ("/menu", "/start", "/settings") or (
+            console.pending and not text.startswith("/")
+        ):
+            if text == "/settings":
+                body, markup = await console.run("settings")
+            else:
+                body, markup = await console.dispatch(
+                    actor, text=None if text.startswith("/") else text
+                )
+            await message.answer(
+                body,
+                reply_markup=markup,
+                protect_content=True,
+                disable_web_page_preview=True,
+            )
+            return
+        console.clear()
+        parts = text.split()
+        if parts[:2] in (["/sources", "add"], ["/sources", "on"]):
+            body, markup = console.confirm(
+                "Verificare e autorizzare la fonte Telegram?", "verify_command", text
+            )
+            await message.answer(body, reply_markup=markup, protect_content=True)
+            return
+        if parts[:1] == ["/restart"] or parts[:2] == ["/sources", "remove"]:
+            if parts[0] == "/restart":
+                body, markup = console.confirm(
+                    "Riavviare il processo gestionale?", "restart"
+                )
+            else:
+                body, markup = console.confirm("Rimuovere la fonte?", "cmd", text)
+            await message.answer(body, reply_markup=markup, protect_content=True)
             return
         event = None
         if (

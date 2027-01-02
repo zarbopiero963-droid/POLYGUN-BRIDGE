@@ -31,6 +31,17 @@ class BridgeService:
         self.db.execute("UPDATE service_state SET paused = 0, running = 1 WHERE id = 1")
         self.db.commit()
 
+    def controlled_stop(self, actor_id):
+        assert_owner(actor_id, self.owner_id)
+        with self.db._conn:
+            self.db.execute("UPDATE service_state SET running=0,paused=1 WHERE id=1")
+            self.db.execute(
+                "UPDATE consultations SET state='suspended' WHERE state='pending'"
+            )
+            self.db.execute(
+                "UPDATE requests SET state='suspended' WHERE state='in_progress'"
+            )
+
     def emergency_stop(self, actor_id: int, reason: str) -> int:
         assert_owner(actor_id, self.owner_id)
         self.db.execute(

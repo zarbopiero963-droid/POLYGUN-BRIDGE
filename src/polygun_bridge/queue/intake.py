@@ -17,6 +17,21 @@ from ..security.inline import prohibited, sensitive
 from ..signals.contract import policy
 
 
+def restricted(body):
+    # Also ignore long, benign localized slugs for the base64 heuristic.
+    filtered = re.sub(
+        LINK, lambda m: m[0] if re.search(r"[a-fA-F0-9]{32,}", m[0]) else " ", body
+    )
+    return (
+        sensitive(filtered)
+        or prohibited(body)
+        or re.search(
+            r"(?i)\b(?:password|otp|passcode|secret|token|api_hash)\b|[a-fA-F0-9]{32,}",
+            body,
+        )
+    )
+
+
 class Intake:
     def __init__(self, db: Database, sources: SourceRegistry) -> None:
         self.db = db
@@ -55,22 +70,13 @@ class Intake:
         ).fetchone()
         if not stopped["running"] or stopped["emergency_stop"] or stopped["paused"]:
             return {"state": "rejected", "reason": "service_not_accepting"}
-        # Also ignore long, benign localized slugs for the base64 heuristic.
-        filtered = re.sub(
-            LINK, lambda m: m[0] if re.search(r"[a-fA-F0-9]{32,}", m[0]) else " ", body
-        )
-        if (
-            sensitive(filtered)
-            or prohibited(body)
-            or re.search(
-                r"(?i)\b(?:password|otp|passcode|secret|token|api_hash)\b|[a-fA-F0-9]{32,}",
-                body,
-            )
-        ):
+        if restricted(body):
             self._event("warning", "message_rejected", "restricted_content")
             return {"state": "rejected", "reason": "restricted_content"}
         config = policy(self.db, source["id"])
         parsed = parse(body, source["message_format"], config, received_at)
+        if config.provider and parsed.fields:
+            parsed.fields["binding"] = [config.provider, config.account]
         hashes = [content_hash]
         if "selection" in parsed.fields:
             data = parsed.fields.copy()

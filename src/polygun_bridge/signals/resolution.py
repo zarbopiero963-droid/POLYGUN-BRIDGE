@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from ..mapping import normalize
+from ..sources.profiles import allowed_scope
 from .contract import MARKETS, Signal
 
 
@@ -104,7 +105,7 @@ def summary(router, args):
     if not ident.isascii() or not ident.isdecimal() or len(ident) > 18:
         raise ValueError
     row = router.db.execute(
-        """SELECT r.reason,e.payload_json,s.enabled FROM requests r
+        """SELECT r.reason,e.payload_json,s.enabled,s.id FROM requests r
         JOIN messages m ON m.id=r.message_id JOIN sources s ON s.id=m.source_id
         JOIN extracted e ON e.message_id=m.id WHERE r.id=?""",
         (int(ident),),
@@ -113,7 +114,16 @@ def summary(router, args):
         raise ValueError
     if row[0] != "unverified_market":
         return f"Richiesta {ident} · {row[0]}"
-    signal = Signal.model_validate_json(row[1])
+    values = json.loads(row[1])
+    scope = (
+        router.registry.scope(router.registry.selected)
+        if router.registry
+        else (None, None)
+    )
+    if not allowed_scope(router.db, row[3], values, scope):
+        return "Provider o account diverso da quello associato"
+    values.pop("binding", None)
+    signal = Signal.model_validate_json(json.dumps(values))
     now = datetime.now(UTC)
     identity = {}
     reason = (
@@ -121,7 +131,6 @@ def summary(router, args):
         if now >= signal.expires
         else review(router.registry, signal, now, identity)
     )
-    values = json.loads(row[1])
     values.update(values.pop("selection"))
     if router.registry:
         values["provider"] = router.registry.selected

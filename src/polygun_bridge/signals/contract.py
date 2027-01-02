@@ -103,6 +103,13 @@ def number(value):
 
 class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    provider: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,40}$")
+    account: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
+    notify: bool = True
+    separator: Literal["|", ";", ",", "·"] = "|"
+    columns: list[str] = Field(default_factory=list, max_length=18)
+    prefix: str | None = Field(default=None, pattern=r"^#?[A-Za-z_]{1,24}$")
+    sport: str | None = Field(default=None, pattern=r"^[A-Za-z ]{1,32}$")
     language: Literal["auto", "it", "en"] = "auto"
     aliases: dict[str, str] = Field(default_factory=dict, max_length=24)
     fields: dict[str, str] = Field(default_factory=dict, max_length=24)
@@ -124,6 +131,21 @@ class Policy(BaseModel):
 
     @model_validator(mode="after")
     def check(self):
+        if self.columns and (
+            len(self.columns) != len(set(self.columns))
+            or not {"url", "selection", "outcome"} <= set(self.columns) <= FIELDS
+        ):
+            raise ValueError
+        if (self.provider is None) != (
+            self.account is None
+        ) or self.provider == "polycopy":
+            raise ValueError
+        if any(
+            prohibited(v) or not v.strip()
+            for v in (self.prefix, self.sport)
+            if v is not None
+        ):
+            raise ValueError
         if (
             self.amount is not None
             and self.amount <= 0

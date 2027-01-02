@@ -58,3 +58,9 @@ La [matrice](REQUIREMENTS_MATRIX.md) segue main 0b7243490bedfb03bc85d0fe2467faf4
 1. Revisionare la PR della [issue #20](ISSUE_20_COMPATIBILITY.md). Parser e riepilogo sono collegati al gestionale. Il dizionario è locale e la risoluzione positiva è verificata soltanto con dati sintetici.
 2. Verificare con il proprietario la completezza del catalogo reale e dei regolamenti prima di abilitare mapping specifici. Mantenere separati i callback.
 3. Audit funzionale delle 535 voci, installazione controllata e collaudi autentici Telegram, PolyGun, systemd e H24 ancora da eseguire.
+
+## Estensione della PR #26
+
+1. Revisione indipendente della [matrice della issue #20](ISSUE_20_MATRIX.md) e dei percorsi guidati.
+2. Conferma con il proprietario delle identità, dei formati osservati e dei regolamenti. Nessuna rotta remota abilitata dal pannello.
+3. Audit delle 535 voci e collaudi reali separati dopo autorizzazione.

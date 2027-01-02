@@ -1,5 +1,6 @@
 """Only trusted factories shipped with the application can be configured."""
 
+from .configurable import load_profiles
 from .polygun import Provider
 from .registry import Registry
 
@@ -8,6 +9,7 @@ FACTORIES = {"polygun": Provider}
 
 def configured(client, service, env):
     registry = Registry(service)
+    registry.client = client
     names = env.get("BRIDGE_PROVIDERS", "").strip() or "polygun"
     for name in dict.fromkeys(item.strip() for item in names.split(",")):
         try:
@@ -22,4 +24,5 @@ def configured(client, service, env):
             )
         except Exception:  # noqa: BLE001 - isolate configuration errors without exposing secrets
             registry.unavailable.add(name)
+    load_profiles(registry)
     return registry

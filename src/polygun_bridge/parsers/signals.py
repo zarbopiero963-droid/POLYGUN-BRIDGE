@@ -20,6 +20,11 @@ from .messages import LINK, Parsed, unique, valid_market
 
 
 def fields(body, fmt, p):
+    if fmt == "columns":
+        values = [x.strip() for x in body.split(p.separator)]
+        if not p.columns or not all(values) or len(values) != len(p.columns):
+            raise ValueError
+        return dict(zip(p.columns, values, strict=True))
     names = {**p.fields}
     if p.language != "en":
         names.update(IT_FIELDS)
@@ -205,7 +210,14 @@ def parse(body, fmt, p, received, now=None):
     try:
         if len(body) > 4096 or not received.tzinfo:
             raise ValueError
-        data = fields(body.strip(), fmt, p)
+        body = body.strip()
+        if p.prefix:
+            if not body.startswith(p.prefix + " "):
+                return Parsed("rejected", {}, "filtered")
+            body = body[len(p.prefix) :].strip()
+        data = fields(body, fmt, p)
+        if p.sport and data.get("sport", "").casefold() != p.sport.casefold():
+            return Parsed("rejected", {}, "filtered")
         # Legacy informational links remain independent of signals.
         if (
             (fmt in ("auto", "text", "json") or fmt.startswith("json:"))

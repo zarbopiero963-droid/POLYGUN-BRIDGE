@@ -18,6 +18,7 @@ from .notifications.delivery import Delivery
 from .providers import configured
 from .queue.intake import Intake
 from .security.access import assert_owner
+from .signals.contract import policy
 from .telegram.receiver import build_telethon_client
 from .telegram.wiring import assert_session_private, network_allowed
 
@@ -140,7 +141,8 @@ async def run(router):
             assert_owner(me.id, owner)
             if getattr(me, "bot", False):
                 raise PermissionError
-        await registry.start()
+        if registry.slots:
+            await registry.start()
         if not bot:
             raise PermissionError
         async with asyncio.timeout(15):
@@ -178,7 +180,10 @@ async def run(router):
                 ):
                     chat = str(event.chat_id)
                     intake.edited(chat, event.id)
-                    if router.sources.is_authorized(chat):
+                    if (
+                        router.sources.is_authorized(chat)
+                        and policy(router.db, router.sources.get(chat)["id"]).notify
+                    ):
                         await notify("market_unknown")
             except sqlite3.Error:
                 await notify("database_error")
@@ -209,7 +214,8 @@ async def run(router):
                 forwarded and forwarded > event.date
             ):
                 intake.edited(chat, event.id)
-                await notify("market_unknown")
+                if policy(router.db, router.sources.get(chat)["id"]).notify:
+                    await notify("market_unknown")
                 return
             result = intake.accept(
                 source_telegram_id=chat,
@@ -217,6 +223,8 @@ async def run(router):
                 body=event.raw_text or "",
                 received_at=min(event.date, forwarded) if forwarded else event.date,
             )
+            if not policy(router.db, router.sources.get(chat)["id"]).notify:
+                return
             await notify("message_received")
             await notify(
                 {

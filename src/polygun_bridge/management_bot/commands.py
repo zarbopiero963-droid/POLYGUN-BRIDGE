@@ -14,8 +14,10 @@ from polygun_bridge.sources.registry import SourceRegistry
 from ..parsers.messages import unique
 from ..signals.contract import Policy, policy
 from ..signals.resolution import summary
+from ..sources.profiles import profile, save_profile
 
 MENU = {
+    "Menu": "/menu",
     "Schermate": "/menus",
     "Catalogo inline": "/inline",
     "Provider": "/providers",
@@ -99,13 +101,21 @@ class ManagementRouter:
                     changes = json.loads(
                         text.split(None, 2)[2], object_pairs_hook=unique
                     )
-                    if not isinstance(changes, dict):
+                    if (
+                        not isinstance(changes, dict)
+                        or {"account", "provider"} & changes.keys()
+                    ):
                         raise ValueError
                     config = Policy.model_validate(
                         config.model_dump(mode="json") | changes
                     )
-                    self.db.set_setting(
-                        f"signals/{source['id']}", config.model_dump_json()
+                    save_profile(
+                        self,
+                        source,
+                        {
+                            "format": source["message_format"],
+                            "policy": config.model_dump(mode="json"),
+                        },
                     )
                 return f"{source['message_format']} · {bool(source['enabled'])} · {config.model_dump_json()}"
             if cmd == "/inline":
@@ -249,7 +259,12 @@ class ManagementRouter:
                     rest[0],
                 )
             ):
-                r.set_format(ident, rest[0])
+                source = r.get(ident)
+                if not source:
+                    raise ValueError
+                save_profile(
+                    self, source, profile(self.db, source) | {"format": rest[0]}
+                )
             elif op == "remove":
                 r.remove(ident)
             else:
@@ -259,5 +274,6 @@ class ManagementRouter:
             + "\n".join(
                 f"{x['telegram_id']} {x['name']} {bool(x['enabled'])}"
                 for x in r.list_all()
+                if not self.db.get_setting(f"removed/{x['id']}")
             )
         )

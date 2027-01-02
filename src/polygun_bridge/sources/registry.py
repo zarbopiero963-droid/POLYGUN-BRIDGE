@@ -24,15 +24,21 @@ class SourceRegistry:
         self.db = db
 
     def add(
-        self, telegram_id: str, kind: str, name: str, message_format: str = "auto"
+        self,
+        telegram_id: str,
+        kind: str,
+        name: str,
+        message_format: str = "auto",
+        *,
+        enabled: bool = True,
     ) -> int:
         if kind not in ALLOWED_KINDS:
             raise SourceError(f"unsupported source kind: {kind}")
         if not str(telegram_id).strip():
             raise SourceError("telegram id required")
         cur = self.db.execute(
-            "INSERT INTO sources(telegram_id, kind, name, message_format, enabled) VALUES (?, ?, ?, ?, 1)",
-            (str(telegram_id), kind, name, message_format),
+            "INSERT INTO sources(telegram_id, kind, name, message_format, enabled) VALUES (?, ?, ?, ?, ?)",
+            (str(telegram_id), kind, name, message_format, int(enabled)),
         )
         self.db.commit()
         return int(cur.lastrowid)
@@ -54,6 +60,12 @@ class SourceRegistry:
         self.db.commit()
 
     def set_enabled(self, telegram_id: str, enabled: bool) -> None:
+        if (
+            enabled
+            and self.get(telegram_id)
+            and self.db.get_setting(f"removed/{self.get(telegram_id)['id']}")
+        ):
+            raise SourceError("removed source")
         self._require(telegram_id)
         self.db.execute(
             "UPDATE sources SET enabled = ? WHERE telegram_id = ?",

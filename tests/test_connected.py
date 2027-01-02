@@ -326,13 +326,17 @@ def test_runtime_to_private_dispatcher(router, monkeypatch):
             raw_text=URL + " Over 2.5 YES",
             date=datetime.now(UTC),
         )
+        router.handle(1, '/signals -42 {"notify":false}')
+        before = Bot.send_message.await_count
         await handlers[0](signal)
+        assert before == Bot.send_message.await_count
         await dp.feed_update(
             bot,
             Update(update_id=2, message=msg.model_copy(update={"text": "/signal 2"})),
         )
         assert "unverified_market" in answer.await_args.args[0]
         await handlers[1](signal)
+        assert before == Bot.send_message.await_count
         assert "edited" in router.handle(1, "/signal 2")
         await dp.feed_update(bot, Update(update_id=1, message=msg))
 

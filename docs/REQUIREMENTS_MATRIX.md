@@ -775,3 +775,7 @@ S03 | 6,8,9 | Dizionario e Decimal | signals/contract.py, parsers/signals.py | t
 S04 | 7,8 | Identità, isolamento e vincoli | signals/resolution.py, providers/polygun.py | test_mismatch, test_scoped_review, test_compact_is_not_a_default_market | issue #20 | risolutore collegato | sintetica | mapping PolyGun vuoto | C
 S05 | 10,12,14 | Riepilogo, duplicati e modifiche | queue/intake.py, runtime.py, signals/resolution.py | test_runtime_to_private_dispatcher, test_edit_before_original, test_persistence | issue #20 | collegata | offline | solo aggiornamenti ricevuti | B
 S06 | 6,14,22 | Scadenze e ripristino v5 | providers/registry.py, polygun/live.py, queue/intake.py | test_restored, test_time, test_expiry_after_receipt | issue #20 | collegata | sintetica | nessun nuovo schema | B/E
+
+## Estensione gestionale della issue #20 · PR #26
+
+La [matrice dedicata](ISSUE_20_MATRIX.md) dettaglia i requisiti S01–S20, A01–A13, B01–B14, D01–D14 ed E01–E04 con file, prove e limiti. I codici sono locali a quella matrice. Le righe R01–R30 del README restano invariate. Il pannello, i profili passivi e le regole guidate sono verificabili offline. Restano aperti la verifica indipendente e il collaudo autentico.

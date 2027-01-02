@@ -85,3 +85,7 @@ Sport è aperto, inclusi tennis, basket, baseball e hockey. Per estendere il les
 PolyGun mantiene vuoto verified_signal_markets. Nessun mercato verificato autenticamente. Prima di abilitarne uno occorrono evidenze reali complete dal proprietario, normalizzazione nel relativo adattatore, verifica dei regolamenti e nuova revisione. I link correlati, le impronte HMAC e le etichette dei pulsanti non costituiscono queste prove. PolyCopy resta inattivo.
 
 Il percorso operativo è runtime → Intake → parsers/signals.py → SQLite v5 → /signal → signals/resolution.py. I vecchi test test_issue20_compatibility.py descrivono esclusivamente la funzione storica parse_message, esclusa dal percorso operativo. Eseguire `python -m pytest tests/test_signals.py tests/test_connected.py` per parser, configurazione, risoluzione sintetica e dispatcher offline. Restano i collaudi autentici.
+
+## Estensione a pulsanti
+
+Usare [il pannello guidato](TELEGRAM_PANEL.md) per configurare e provare anche regole a colonne, prefisso, filtro sport, avvisi per fonte e associazione provider/account. I comandi JSON preesistenti restano disponibili. La conferma in Cronologia avvia una consultazione informativa distinta dalla risoluzione economica e dalla sola anteprima. Le modifiche del parser sono versionate. La [matrice della issue ampliata](ISSUE_20_MATRIX.md) distingue prove eseguite e collaudi residui.
