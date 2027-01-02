@@ -99,12 +99,43 @@ def validate(key, username, peer, labels):
         or len(set(labels.values())) != len(labels)
     ):
         raise ValueError
-    for label in labels.values():
+    seen = set()
+    for action, spec in labels.items():
+        for field, label in schema(action, spec):
+            if label.casefold() in seen:
+                raise ValueError
+            seen.add(label.casefold())
+
+
+def schema(action, spec):
+    extra = {
+        "markets": {"urls"},
+        "balance": {"fees", "pnl"},
+        "portfolio": {"total_pnl", "total_volume"},
+        "orders": set(),
+    }
+    if not isinstance(spec, str) or len(spec) > 400:
+        raise ValueError
+    lines = spec.split("\n")
+    if len(lines) > 8:
+        raise ValueError
+    result = [(SHAPES[action][1], lines[0])]
+    for line in lines[1:]:
+        field, sep, label = line.partition("=")
+        if (
+            not sep
+            or field not in extra[action]
+            or (field != "urls" and field in dict(result))
+        ):
+            raise ValueError
+        result.append((field, label))
+    for _, label in result:
         safe_name(label)
-        if restricted(label):
+        if restricted(label) or not re.fullmatch(
+            r"[^\W\d_]+(?: [^\W\d_]+){0,3}", label
+        ):
             raise ValueError
-        if not re.fullmatch(r"[^\W\d_]+(?: [^\W\d_]+){0,3}", label):
-            raise ValueError
+    return result
 
 
 class Passive:
@@ -148,17 +179,9 @@ class Passive:
         return float(self.db.get_setting(wait_key(self.manifest.telegram_id), "0"))
 
     async def connect(self):
-        peer = await self.client.get_entity("@" + self.username)
-        if (
-            not peer.bot
-            or type(peer.id) != int
-            or peer.id != self.manifest.telegram_id
-            or not peer.username
-            or peer.username.casefold() != self.username.casefold()
-            or getattr(peer, "deleted", False)
-        ):
-            raise PermissionError
-        self.peer = peer
+        self.peer = await identity(
+            self.client, self.username, self.manifest.telegram_id
+        )
 
     async def close(self):
         self.peer = None
@@ -179,28 +202,31 @@ class Passive:
             or len(text) > 4096
         ):
             raise ValueError
-        # The entire visible line must match. Never treat arbitrary prose as an amount.
-        prefix = self.labels[action] + ": "
-        if not text.startswith(prefix) or len(text.splitlines()) != 1:
-            raise ValueError
-        value = text[len(prefix) :]
-        kind, field = SHAPES[action]
         data = {
-            "kind": kind,
+            "kind": SHAPES[action][0],
             "original_id": str(message.id),
             "updated_at": (message.edit_date or message.date).isoformat(),
         }
-        if action == "markets":
-            if not valid_market(value) or argument is not None and argument != value:
+        for (field, label), line in zip(
+            schema(action, self.labels[action]), text.split("\n"), strict=True
+        ):
+            prefix = label + ": "
+            if not line.startswith(prefix):
                 raise ValueError
-            data[field] = [value]
-        else:
-            if argument is not None or not re.fullmatch(
-                r"[0-9]{1,12}(?:\.[0-9]{1,12})? USD", value
-            ):
-                raise ValueError
-            data[field] = value[:-4]
-            data["currency"] = "USD"
+            value = line[len(prefix) :]
+            if field == "urls":
+                urls = data.setdefault(field, [])
+                if not valid_market(value) or value in urls:
+                    raise ValueError
+                urls.append(value)
+            else:
+                sign = "-?" if field in {"pnl", "total_pnl"} else ""
+                if not re.fullmatch(sign + r"[0-9]{1,12}(?:\.[0-9]{1,12})? USD", value):
+                    raise ValueError
+                data[field] = value[:-4]
+                data["currency"] = "USD"
+        if argument is not None and data.get("urls") != [argument]:
+            raise ValueError
         raw = json.dumps(data)
         normalize(raw)
         return raw
@@ -229,7 +255,18 @@ class Passive:
         return Result(state="received", freshness=age, payload=raw)
 
 
-async def install(reg, bot_id, key, username, peer, action, label):
+async def install(
+    reg,
+    bot_id,
+    key,
+    username,
+    peer,
+    action,
+    label,
+    *,
+    restore_labels=None,
+    preview=False,
+):
     """Observe evidence before saving. New and revised profiles start paused."""
     old = reg.slots.get(key)
     if (
@@ -262,6 +299,10 @@ async def install(reg, bot_id, key, username, peer, action, label):
     ):
         raise PermissionError
     labels = previous.get("labels", {}) | {action: label}
+    if restore_labels is not None:
+        if not old or action not in restore_labels:
+            raise PermissionError
+        labels = restore_labels
     version = previous.get("version", 0) + 1
     profile = {
         "key": key,
@@ -290,6 +331,8 @@ async def install(reg, bot_id, key, username, peer, action, label):
         or (old and (not reg.paused(key) or old.resources or old.closing))
     ):
         raise PermissionError
+    if preview:
+        return version
     if old:
         reg.slots.pop(key)
         reg.peer_ids.remove(peer)
@@ -336,3 +379,17 @@ def load_profiles(reg):
             reg.register(Passive(reg, **profile))
         except (ValueError, TypeError, KeyError, OSError, AttributeError):
             reg.unavailable.add(row[0].split("/")[-1])
+
+
+async def identity(client, username, ident):
+    peer = await client.get_entity("@" + username)
+    if (
+        not peer.bot
+        or type(peer.id) != int
+        or peer.id != ident
+        or not peer.username
+        or peer.username.casefold() != username.casefold()
+        or getattr(peer, "deleted", False)
+    ):
+        raise PermissionError
+    return peer

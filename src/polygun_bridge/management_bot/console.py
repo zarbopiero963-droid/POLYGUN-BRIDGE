@@ -8,30 +8,13 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from ..notifications.prefs import EVENTS
 from ..providers.configurable import SHAPES, Passive, install
+from ..providers.screens import page as catalog_page
 from ..security.access import assert_owner
 from ..security.archive import verify_roundtrip
 from .editor import Editor
+from .layout import HOME, PANELS
+from .panels import Panels
 
-HOME = [
-    ("Avvia", "start"),
-    ("Pausa", "cmd", "/pause"),
-    ("Riprendi", "cmd", "/resume"),
-    (
-        "Stop controllato",
-        "confirm",
-        "Fermare la ricezione mantenendo il bot attivo?",
-        "stop",
-    ),
-    ("Stop emergenza", "emergency"),
-    ("Settings", "settings"),
-    ("Fonti Telegram", "sources"),
-    ("Parser", "parsers"),
-    ("Provider", "providers"),
-    ("Cronologia", "history"),
-    ("Notifiche", "notifications"),
-    ("Stato sistema", "cmd", "/system"),
-    ("Backup e ripristino", "backup"),
-]
 EN = dict(
     zip(
         (x[0] for x in HOME),
@@ -49,6 +32,7 @@ EN = dict(
             "Notifications",
             "System",
             "Backup and restore",
+            "Updates",
         ),
         strict=True,
     )
@@ -78,7 +62,7 @@ EN.update(
 )
 
 
-class Console(Editor):
+class Console(Editor, Panels):
     def __init__(self, router, reg, bot_id):
         self.router = router
         self.db = router.db
@@ -86,6 +70,8 @@ class Console(Editor):
         self.bot_id = bot_id
         self.owner = router.service.owner_id
         self.busy = False
+        self.flow = self.lib = None
+        self.parent = ("home",)
         self.clear()
 
     def clear(self):
@@ -93,12 +79,20 @@ class Console(Editor):
         self.pending = None
         self.until = 0
 
-    def page(self, text, items):
+    def page(self, text, items, *, root=False, width=2, back=None):
         self.clear()
         self.until = time.monotonic() + 300
         keyboard = []
         lang = self.db.get_setting("menu_language", "it")
-        for label, *route in [*items, ("Menu", "home")]:
+        nav = (
+            []
+            if root
+            else [
+                ("⬅️ Indietro", *(back or self.parent)),
+                ("🏠 Menu principale", "home"),
+            ]
+        )
+        for label, *route in [*items, *nav]:
             token = "ui:" + secrets.token_urlsafe(12)
             self.buttons[token] = tuple(route)
             keyboard.append(
@@ -108,19 +102,13 @@ class Console(Editor):
                 )
             )
         return text[:3900], InlineKeyboardMarkup(
-            inline_keyboard=[keyboard[i : i + 2] for i in range(0, len(keyboard), 2)]
+            inline_keyboard=[
+                keyboard[i : i + width] for i in range(0, len(keyboard), width)
+            ]
         )
 
-    def pages(self, items, page, action):
-        shown = items[page * 10 : page * 10 + 10]
-        if page:
-            shown.append(("Indietro", action, page - 1))
-        if (page + 1) * 10 < len(items):
-            shown.append(("Avanti", action, page + 1))
-        return shown
-
     def ask(self, action, label, *args):
-        result = self.page(label, [])
+        result = self.page(label, [("Annulla", "home")])
         self.pending = (action, *args)
         return result
 
@@ -139,6 +127,7 @@ class Console(Editor):
             route = ("home",)
         if not route or (route != ("home",) and time.monotonic() > self.until):
             return "Pannello scaduto. Riapri /menu.", None
+        pending = self.pending if text is not None else None
         self.clear()
         self.busy = True
         try:
@@ -146,6 +135,12 @@ class Console(Editor):
         except Exception:  # noqa: BLE001 - never disclose provider exceptions or samples
             if self.db._conn.in_transaction:
                 self.db._conn.rollback()
+            if pending:
+                return self.ask(
+                    pending[0],
+                    "Operazione rifiutata. Verifica formato, intervallo e identità. Riprova senza dati riservati.",
+                    *pending[1:],
+                )
             return self.page(
                 "Operazione rifiutata. Verifica valori, identità, disponibilità e attese.",
                 [],
@@ -173,8 +168,20 @@ class Console(Editor):
             if expected != kind:
                 raise PermissionError
             return self.page(self.cmd(args[0]), [])
-        if action == "home":
-            return self.page("POLYGUN-BRIDGE", HOME)
+        if action in (
+            "system",
+            "backup",
+            "updates",
+            "notifications",
+        ) and self.parent != ("settings",):
+            self.parent = ("home",)
+        if action in PANELS or action == "home":
+            self.lib = None
+            self.draft = self.original = None
+            self.flow = None
+        panel = await self.panels(action, *args)
+        if panel:
+            return panel
         if action == "confirm":
             return self.confirm(*args)
         if action == "ask":
@@ -201,65 +208,41 @@ class Console(Editor):
         if action == "restart":
             self.cmd("/restart")
             return self.page("Riavvio richiesto", [])
-        if action == "settings":
-            return self.page(
-                "Settings · timeout e riconnessione per provider",
-                [
-                    ("Timeout", "providers"),
-                    ("Riconnessione", "providers"),
-                    ("Notifiche", "notifications"),
-                    ("Diagnostica", "cmd", "/system"),
-                    ("Backup e ripristino", "backup"),
-                    ("Aggiornamenti e rollback", "updates"),
-                    ("Lingua", "language"),
-                    ("RAM minima", "ask", "threshold", "MB minimi", "min_ram_mb"),
-                    ("Disco minimo", "ask", "threshold", "MB minimi", "min_disk_mb"),
-                    ("Sblocca", "confirm", "Sbloccare in pausa?", "cmd", "/clear"),
-                ],
-            )
         if action == "threshold":
-            return self.page(self.cmd(f"/settings {args[0]} {int(args[1])}"), [])
+            if not 1 <= int(args[1]) <= 1000000:
+                raise ValueError
+            return self.confirm(
+                f"{args[0]} · {int(args[1])} MB?",
+                "cmd",
+                f"/settings {args[0]} {int(args[1])}",
+            )
         if action == "language":
             return self.page(
-                "Lingua pulsanti",
-                [("Italiano", "lang", "it"), ("English", "lang", "en")],
+                "Lingua pulsanti · " + self.db.get_setting("menu_language", "it"),
+                [
+                    ("Italiano", "confirm", "Italiano?", "lang", "it"),
+                    ("English", "confirm", "English?", "lang", "en"),
+                ],
             )
         if action == "lang":
             self.db.set_setting("menu_language", args[0])
-            return self.page("POLYGUN-BRIDGE", HOME)
+            return self.dashboard()
         if action == "roundtrip":
             await asyncio.to_thread(verify_roundtrip, self.db.path)
             return self.page(
                 "Backup e ripristino di prova riusciti. Copia temporanea eliminata.", []
             )
-        if action == "backup":
-            return self.page(
-                self.cmd("/backup")
-                + "\nRipristino locale a servizio e timer fermi. Verifica archivio, chiave e pausa secondo docs/OPERATIONS.md.",
-                [
-                    ("Aggiorna", "backup"),
-                    (
-                        "Prova ripristino",
-                        "confirm",
-                        "Verificare backup e ripristino su una copia temporanea?",
-                        "roundtrip",
-                    ),
-                ],
-            )
-        if action == "updates":
-            return self.page(
-                self.cmd("/updates")
-                + "\nStaging e attivazione locali. Rollback automatico su guasto durante la manutenzione. Vedi docs/OPERATIONS.md.",
-                [("Aggiorna", "updates")],
-            )
         if action == "notifications":
             if args:
                 r.prefs.set_enabled(*args)
             return self.page(
-                "Notifiche globali",
-                [
+                f"Notifiche globali · differite {len(getattr(r.notify, 'pending', {}))} · attesa {max(0, int(getattr(r.notify, 'until', 0) - time.time() + 0.999))} s",
+                [("Test locale", "notice"), ("Diagnostica", "system")]
+                + [
                     (
                         ("✓ " if r.prefs.enabled(k) else "– ") + k,
+                        "confirm",
+                        f"Invertire preferenza {k}?",
                         "notifications",
                         k,
                         not r.prefs.enabled(k),
@@ -267,14 +250,12 @@ class Console(Editor):
                     for k in EVENTS
                 ],
             )
-        if action == "history":
-            rows = self.db.execute(
-                "SELECT id,reason FROM requests ORDER BY id DESC LIMIT 20"
-            )
+        if action == "notice":
             return self.page(
-                "Cronologia",
-                [("Consultazioni", "cmd", "/history"), ("Schermate", "cmd", "/menus")]
-                + [(f"{i} · {reason}", "detail", i) for i, reason in rows],
+                "🔔 Test locale · "
+                + str(sum(r.prefs.enabled(k) for k in EVENTS))
+                + " categorie attive · nessun evento inviato",
+                [("Notifiche", "notifications")],
             )
         if action == "detail":
             result = self.cmd(f"/signal {args[0]}")
@@ -313,23 +294,6 @@ class Console(Editor):
                 self.owner, f"/markets {ident}", confirmed_signal=True
             )
             return self.page(result, [("Riepilogo", "detail", ident)])
-        if action == "providers":
-            return self.page(
-                self.cmd("/connections"),
-                [
-                    (
-                        "Nuovo provider",
-                        "ask",
-                        "new_key",
-                        "ID locale minuscolo del provider",
-                    )
-                ]
-                + self.pages(
-                    [(key, "provider", key) for key in reg.slots],
-                    args[0] if args else 0,
-                    "providers",
-                ),
-            )
         if action == "new_key":
             from ..sources.profiles import safe_name
 
@@ -343,16 +307,45 @@ class Console(Editor):
             return self.ask("peer", "ID Telegram numerico del bot")
         if action == "peer":
             self.peer = int(args[0])
+            from ..providers.configurable import checked, identity, validate
+
+            validate(self.key, self.username, self.peer, {"markets": "URL"})
+            if (
+                self.peer in reg.peer_ids | {self.bot_id, 777000, self.owner}
+                or self.key in reg.slots
+                or r.sources.get(str(self.peer))
+            ):
+                raise PermissionError
+            await checked(
+                self.db,
+                self.peer,
+                lambda: identity(reg.client, self.username, self.peer),
+            )
+            return self.page(
+                "Identità verificata · @" + self.username,
+                [("Adapter passivo", "adapter")],
+            )
+        if action == "adapter":
             return self.mapping()
         if action == "label":
             self.capability = args[0]
             return self.ask(
                 "evidence",
-                "Inserisci la sola etichetta della riga visibile nel bot. Formato richiesto «Etichetta: URL» o «Etichetta: 5 USD».",
+                "Etichetta principale (URL o importo USD). Righe successive facoltative: portfolio total_volume=Volume o total_pnl=Profitto, balance fees=Costi o pnl=Profitto, markets urls=Altro.",
             )
         if action == "evidence":
+            version = await install(
+                reg,
+                self.bot_id,
+                self.key,
+                self.username,
+                self.peer,
+                self.capability,
+                args[0],
+                preview=True,
+            )
             return self.confirm(
-                f"Verificare @{self.username} ({self.peer}) per {self.capability} e salvare disabilitato?",
+                f"Test passivo riuscito · v{version} · {args[0]}\nRiverificare @{self.username} ({self.peer}) per {self.capability} e salvare disabilitato?",
                 "install",
                 args[0],
             )
@@ -384,10 +377,19 @@ class Console(Editor):
                     state,
                 ),
                 ("Timeout", "ask", "timeout", "Secondi da 1 a 120", key),
-                ("Riconnessione " + auto, "auto", key, "off" if auto == "on" else "on"),
+                (
+                    "Riconnessione " + auto,
+                    "confirm",
+                    "Invertire riconnessione automatica?",
+                    "auto",
+                    key,
+                    "off" if auto == "on" else "on",
+                ),
                 ("Diagnostica", "cmd", "/connections"),
-                ("Associa fonte", "parsers"),
+                ("Associa fonte", "list", ("provider", key)),
             ]
+            if isinstance(adapter, Passive):
+                items.append(("Versioni mapping", "proofs", key, 0))
             if isinstance(adapter, Passive) and reg.paused(key):
                 items.append(("Nuova versione mapping", "change", key))
             if reg.selected == key:
@@ -424,6 +426,11 @@ class Console(Editor):
             value = int(seconds)
             if not 1 <= value <= 120:
                 raise ValueError
+            return self.confirm(
+                f"{key} · timeout {value} s?", "apply_timeout", key, value
+            )
+        if action == "apply_timeout":
+            key, value = args
             self.db.set_setting("timeout/" + key, str(value))
             reg.slots[key].timeout = value
             return await self.run("provider", key)
@@ -431,17 +438,17 @@ class Console(Editor):
             self.db.set_setting("auto_reconnect/" + args[0], args[1])
             return await self.run("provider", args[0])
         if action in ("read", "capabilities", "catalog"):
-            if reg.selected != args[0]:
+            if action != "catalog" and reg.selected != args[0]:
                 raise PermissionError
             if action == "read":
                 return self.page(await reg.consult(self.owner, args[1]), [])
             if action == "capabilities":
                 return self.page(self.cmd("/capabilities"), [])
             key, n = args
-            items = [("Indietro", "catalog", key, n - 1)] if n > 1 else []
-            if self.cmd(f"/inline {n + 1}") != "Nessuna osservazione":
-                items.append(("Avanti", "catalog", key, n + 1))
-            return self.page(self.cmd(f"/inline {n}"), items)
+            items = [("◀️ Precedente", "catalog", key, n - 1)] if n > 1 else []
+            if catalog_page(self.db, reg.scope(key), n + 1) != "Nessuna osservazione":
+                items.append(("Successiva ▶️", "catalog", key, n + 1))
+            return self.page(catalog_page(self.db, reg.scope(key), n), items)
         return await self.sources(action, *args)
 
     def mapping(self):

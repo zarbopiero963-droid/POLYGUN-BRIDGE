@@ -37,6 +37,7 @@ def versions(db, row):
 def save_profile(router, row, draft):
     db = router.db
     config = Policy.model_validate(draft["policy"])
+    resolve(db, draft)
     fmt = draft["format"]
     if (
         fmt not in FORMATS
@@ -55,7 +56,7 @@ def save_profile(router, row, draft):
     with db._conn:
         current = profile(db, row)
         # Keep the pre-editor configuration, including changes by legacy commands.
-        if json.loads(db.get_setting(key, "null")) != current:
+        if current != draft and json.loads(db.get_setting(key, "null")) != current:
             db.execute(
                 "INSERT INTO settings_history(key,new_value) VALUES(?,?)",
                 (key, json.dumps(current)),
@@ -72,4 +73,24 @@ def allowed_scope(db, source_id, fields, scope):
     current = policy(db, source_id)
     return (not current.provider or (current.provider, current.account) == scope) and (
         "binding" not in fields or tuple(fields["binding"]) == scope
+    )
+
+
+SHARED = {"prefix", "sport", "aliases", "fields", "columns", "separator", "language"}
+
+
+def library(db, name):
+    return json.loads(db.get_setting("library/" + safe_name(name), "null"))
+
+
+def resolve(db, draft):
+    data = draft["policy"]
+    name = data.get("template")
+    if not name:
+        return draft["format"], Policy.model_validate(data)
+    saved = library(db, name)
+    if not saved:
+        raise ValueError
+    return saved["format"], Policy.model_validate(
+        data | {k: saved["policy"][k] for k in SHARED}
     )

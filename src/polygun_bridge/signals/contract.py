@@ -105,6 +105,7 @@ class Policy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     provider: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_]{0,40}$")
     account: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,18}$")
+    template: str | None = Field(default=None, max_length=40)
     notify: bool = True
     separator: Literal["|", ";", ",", "·"] = "|"
     columns: list[str] = Field(default_factory=list, max_length=18)

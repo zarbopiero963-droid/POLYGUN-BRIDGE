@@ -71,6 +71,9 @@ def ui(tmp_path):
     db.close()
 
 
+DEFAULTS = ("auto", "auto", "Nessuno", "Nessuno", "Nessuno", "3600", "exact", "Sì")
+
+
 def button(markup, name):
     return next(
         b.callback_data for row in markup.inline_keyboard for b in row if b.text == name
@@ -80,6 +83,13 @@ def button(markup, name):
 async def path(ui, *route):
     text, keys = await ui.dispatch(1)
     for step in route:
+        if step.startswith("✓ ") and " · " in step:
+            step += " · " + (
+                policy(
+                    ui.db, ui.router.sources.get(step.split(" · ")[1])["id"]
+                ).provider
+                or "libero"
+            )
         if step.startswith(">"):
             text, keys = await ui.dispatch(1, text=step[1:])
         else:
@@ -95,26 +105,26 @@ def test_controls(ui):
         with pytest.raises(PermissionError):
             await ui.dispatch(2)
         _, keys = await ui.dispatch(1)
-        assert len(HOME) == 13
-        token = button(keys, "Pausa")
+        assert len(HOME) == 14
+        token = button(keys, "⏸️ Pausa")
         assert "scaduto" in (await ui.dispatch(1, token="ui:unknown"))[0]
         assert ui.router.service.status()["running"]
         ui.until = 0
         assert "scaduto" in (await ui.dispatch(1, token=token))[0]
-        await path(ui, "Pausa")
+        await path(ui, "⏸️ Pausa")
         assert ui.router.service.status()["paused"]
-        await path(ui, "Riprendi")
+        await path(ui, "🔄 Riprendi")
         assert not ui.router.service.status()["paused"]
-        await path(ui, "Stop controllato", "Annulla")
+        await path(ui, "🛑 Stop", "Annulla")
         assert ui.router.service.status()["running"]
-        await path(ui, "Stop controllato", "Conferma")
+        await path(ui, "🛑 Stop", "Conferma")
         assert not ui.router.service.status()["running"]
-        await path(ui, "Avvia")
+        await path(ui, "▶️ Avvia")
         assert ui.router.service.status()["running"]
-        await path(ui, "Stop emergenza")
-        await path(ui, "Riprendi")
+        await path(ui, "🚨 Stop emergenza")
+        await path(ui, "🔄 Riprendi")
         assert ui.router.service.status()["emergency_stop"]
-        await path(ui, "Settings", "Sblocca", "Conferma")
+        await path(ui, "⚙️ Settings", "🛡️ Sicurezza", "Sblocca", "Conferma")
         assert ui.router.service.status()["paused"]
         assert not ui.router.service.status()["emergency_stop"]
 
@@ -126,10 +136,11 @@ def test_editor(ui):
         r = ui.router
         await path(
             ui,
-            "Fonti Telegram",
-            "Nuova fonte",
-            ">42",
+            "📡 Fonti Telegram",
+            "➕ Crea nuova fonte",
             ">Feed",
+            ">42",
+            *DEFAULTS,
             "Conferma",
             "Test identità",
             "Fonte",
@@ -138,7 +149,7 @@ def test_editor(ui):
             "Abilita",
         )
         assert r.sources.is_authorized("42")
-        root = ("Parser", "✓ Demo · 42")
+        root = ("📡 Fonti Telegram", "🧩 Configura parser", "✓ Demo · 42")
         body = "#go URL: " + URL + "\nPick: Sopra 2.5\nEsito: YES\nSport: tennis"
         result = await path(
             ui,
@@ -215,7 +226,13 @@ def test_editor(ui):
         assert r.sources.get("42")["message_format"] == "auto"
         assert len(versions(ui.db, row)) == 3
         await path(
-            ui, "Fonti Telegram", "✓ Demo · 42", "Disabilita", "Elimina", "Conferma"
+            ui,
+            "📡 Fonti Telegram",
+            "📋 Elenco fonti",
+            "✓ Demo · 42",
+            "Disabilita",
+            "Elimina",
+            "Conferma",
         )
         assert not r.sources.is_authorized("42")
         assert r.handle(1, "/sources on 42") == "Operazione rifiutata"
@@ -226,16 +243,25 @@ def test_editor(ui):
 
 def test_settings(ui):
     async def exercise():
-        assert "sqlite" in await path(ui, "Stato sistema")
-        assert "Ripristino" in await path(ui, "Backup e ripristino")
-        assert "Rollback" in await path(ui, "Settings", "Aggiornamenti e rollback")
-        await path(ui, "Notifiche", "✓ message_received")
+        assert "sqlite" in await path(ui, "📊 Stato sistema")
+        assert "Ripristino" in await path(ui, "💾 Backup")
+        assert "Rollback" in await path(ui, "⚙️ Settings", "📦 Aggiornamenti")
+        await path(ui, "🔔 Notifiche", "✓ message_received", "Conferma")
         assert not ui.router.prefs.enabled("message_received")
-        await path(ui, "Settings", "Timeout", "polygun", "Timeout", ">12")
+        await path(
+            ui, "⚙️ Settings", "⏱️ Timeout", "polygun", "Timeout", ">12", "Conferma"
+        )
         assert ui.reg.slots["polygun"].timeout == 12
-        await path(ui, "Settings", "Riconnessione", "polygun", "Riconnessione on")
+        await path(
+            ui,
+            "⚙️ Settings",
+            "🔄 Riconnessione",
+            "polygun",
+            "Riconnessione on",
+            "Conferma",
+        )
         assert ui.db.get_setting("auto_reconnect/polygun") == "off"
-        await path(ui, "Settings", "Lingua", "English", "Pause")
+        await path(ui, "⚙️ Settings", "🌐 Lingua", "English", "Conferma", "Pause")
         assert ui.router.service.status()["paused"]
 
     asyncio.run(exercise())
@@ -244,18 +270,21 @@ def test_settings(ui):
 async def create(ui, key, peer, label):
     result = await path(
         ui,
-        "Provider",
-        "Nuovo provider",
+        "🔌 Provider",
+        "➕ Aggiungi provider",
         ">" + key,
         ">" + key + "bot",
         ">" + str(peer),
+        "Adapter passivo",
         "markets",
         ">" + label,
         "Conferma",
     )
     assert "passive-1" in result
     assert ui.reg.paused(key)
-    await path(ui, "Provider", key, "Abilita", "Conferma", "Seleziona")
+    await path(
+        ui, "🔌 Provider", "📋 Elenco provider", key, "Abilita", "Conferma", "Seleziona"
+    )
     assert ui.reg.selected == key and ui.reg.slots[key].connected
 
 
@@ -267,13 +296,15 @@ def test_two_profiles_and_polygun(ui, tmp_path):
         assert reg.slots["polygun"].connected
         for key, peer, label in [("alpha", 8, "Market"), ("beta", 9, "Link")]:
             await create(ui, key, peer, label)
+            assert reg.client.reads.count(peer) == 2  # preview and fresh verification
             chat = str(100 + peer)
             await path(
                 ui,
-                "Fonti Telegram",
-                "Nuova fonte",
-                ">" + chat,
+                "📡 Fonti Telegram",
+                "➕ Crea nuova fonte",
                 ">Demo",
+                ">" + chat,
+                *DEFAULTS,
                 "Conferma",
                 "Abilita",
                 "Editor parser",
@@ -296,15 +327,20 @@ def test_two_profiles_and_polygun(ui, tmp_path):
             ).fetchall()
             assert "market_list" in await path(
                 ui,
-                "Cronologia",
+                "📋 Cronologia",
+                "Segnali",
                 f"{ident} · unverified_market",
                 "Consulta link",
                 "Conferma",
             )
-            assert reg.client.reads.count(peer) == 2
+            assert reg.client.reads.count(peer) == 3  # one confirmed consultation
             assert "unverified_market" in ui.router.handle(1, f"/signal {ident}")
-            assert "permanent" in await path(ui, "Provider", key, "Catalogo")
-            assert "PARZIALMENTE" in await path(ui, "Provider", key, "Capacità")
+            assert "permanent" in await path(
+                ui, "🔌 Provider", "📋 Elenco provider", key, "Catalogo"
+            )
+            assert "PARZIALMENTE" in await path(
+                ui, "🔌 Provider", "📋 Elenco provider", key, "Capacità"
+            )
         assert (
             len(ui.db.execute("SELECT distinct provider FROM snapshots").fetchall())
             == 2
@@ -316,7 +352,8 @@ def test_two_profiles_and_polygun(ui, tmp_path):
         reg.client.messages[8] = sample(8, "Available", "3.25 USD", id=11)
         await path(
             ui,
-            "Provider",
+            "🔌 Provider",
+            "📋 Elenco provider",
             "alpha",
             "Disabilita",
             "Conferma",
@@ -326,8 +363,18 @@ def test_two_profiles_and_polygun(ui, tmp_path):
             "Conferma",
         )
         assert reg.slots["alpha"].adapter.manifest.mapping == "passive-2"
-        await path(ui, "Provider", "alpha", "Abilita", "Conferma", "Seleziona")
-        assert "3.25" in await path(ui, "Provider", "alpha", "Test /balance")
+        await path(
+            ui,
+            "🔌 Provider",
+            "📋 Elenco provider",
+            "alpha",
+            "Abilita",
+            "Conferma",
+            "Seleziona",
+        )
+        assert "3.25" in await path(
+            ui, "🔌 Provider", "📋 Elenco provider", "alpha", "Test /balance"
+        )
         await reg.shutdown()
         key = tmp_path / "key"
         main(["keygen", str(key)])
@@ -415,7 +462,8 @@ def test_columns_and_roundtrip(ui):
         sample_text = URL + " | over 2.5 | NO"
         result = await path(
             ui,
-            "Parser",
+            "📡 Fonti Telegram",
+            "🧩 Configura parser",
             "✓ Custom · 42",
             "Crea da esempio",
             "|",
@@ -440,15 +488,21 @@ def test_columns_and_roundtrip(ui):
             assert result["reason"] == (
                 "unverified_market" if i == 1 else "invalid_signal"
             )
-        assert "riusciti" in await path(
-            ui, "Backup e ripristino", "Prova ripristino", "Conferma"
-        )
+        assert "riusciti" in await path(ui, "💾 Backup", "Prova ripristino", "Conferma")
         assert ui.router.service.status()["running"]
 
     asyncio.run(exercise())
 
 
+def test_panel_delivery(ui, monkeypatch):
+    _dispatch_check(ui, monkeypatch, True)
+
+
 def test_telegram_dispatch(ui, monkeypatch):
+    _dispatch_check(ui, monkeypatch, False)
+
+
+def _dispatch_check(ui, monkeypatch, fallback):
     from aiogram.types import CallbackQuery, Chat, Message, Update
     from aiogram.types import User as Actor
 
@@ -458,6 +512,14 @@ def test_telegram_dispatch(ui, monkeypatch):
         bot, dp = build_dispatcher(ui.router, "99:offline", ui.reg)
         answer = AsyncMock()
         monkeypatch.setattr(Message, "answer", answer)
+        from aiogram.exceptions import TelegramBadRequest
+
+        edit = AsyncMock(
+            side_effect=TelegramBadRequest(method=None, message="cannot edit")
+            if fallback
+            else None
+        )
+        monkeypatch.setattr(Message, "edit_text", edit)
         monkeypatch.setattr(CallbackQuery, "answer", AsyncMock())
         owner = Actor(id=1, is_bot=False, first_name="test")
         msg = Message(
@@ -470,7 +532,7 @@ def test_telegram_dispatch(ui, monkeypatch):
         await dp.feed_update(bot, Update(update_id=1, message=msg))
         keys = answer.await_args.kwargs["reply_markup"]
         assert answer.await_args.kwargs["protect_content"]
-        token = button(keys, "Pausa")
+        token = button(keys, "⏸️ Pausa")
         assert token.startswith("ui:") and len(token) < 64
         panel = msg.model_copy(
             update={"from_user": Actor(id=99, is_bot=True, first_name="bot")}
@@ -487,6 +549,7 @@ def test_telegram_dispatch(ui, monkeypatch):
             )
             await dp.feed_update(bot, Update(update_id=i, callback_query=callback))
             assert ui.router.service.status()["paused"] == (i == 4)
+        assert edit.await_count == 1 and answer.await_count == 1 + int(fallback)
         ui.router.handle(1, "/resume")
         await dp.feed_update(bot, Update(update_id=5, callback_query=callback))
         assert not ui.router.service.status()["paused"]
@@ -542,8 +605,17 @@ def test_no_replay_uncertain(ui):
 
 def test_settings_persist(ui):
     async def exercise():
-        await path(ui, "Settings", "Timeout", "polygun", "Timeout", ">9")
-        await path(ui, "Settings", "Riconnessione", "polygun", "Riconnessione on")
+        await path(
+            ui, "⚙️ Settings", "⏱️ Timeout", "polygun", "Timeout", ">9", "Conferma"
+        )
+        await path(
+            ui,
+            "⚙️ Settings",
+            "🔄 Riconnessione",
+            "polygun",
+            "Riconnessione on",
+            "Conferma",
+        )
         again = configured(ui.reg.client, ui.router.service, ENV)
         slot = again.slots["polygun"]
         assert slot.timeout == 9
@@ -637,14 +709,15 @@ def test_distinct_adapters_end_to_end(ui):
             ui.router.sources.add(chat, "private_chat", "Feed")
             await path(
                 ui,
-                "Parser",
+                "📡 Fonti Telegram",
+                "🧩 Configura parser",
                 f"✓ Feed · {chat}",
                 "Provider/account",
                 key,
                 "Salva",
                 "Conferma",
             )
-            await path(ui, "Provider", key, "Seleziona")
+            await path(ui, "🔌 Provider", "📋 Elenco provider", key, "Seleziona")
             signal = Intake(ui.db, ui.router.sources).accept(
                 body=URL + " Over 2.5 YES",
                 source_telegram_id=chat,
@@ -653,7 +726,8 @@ def test_distinct_adapters_end_to_end(ui):
             assert signal["state"] == "suspended"
             reply = await path(
                 ui,
-                "Cronologia",
+                "📋 Cronologia",
+                "Segnali",
                 f"{i} · unverified_market",
                 "Consulta link",
                 "Conferma",
@@ -752,12 +826,18 @@ def test_legacy_and_editor_restore(ui):
 def test_unavailable_source(ui):
     async def simulate():
         ui.reg.client.get_entity = AsyncMock(return_value=User(id=88, bot=False))
-        assert "rifiutata" in await path(ui, "Fonti Telegram", "Nuova fonte", ">42")
+        assert "rifiutata" in await path(
+            ui, "📡 Fonti Telegram", "➕ Crea nuova fonte", ">Demo", ">42"
+        )
         ui.reg.client.get_entity = AsyncMock(
             side_effect=FloodWaitError(None, capture=60)
         )
-        assert "rifiutata" in await path(ui, "Fonti Telegram", "Nuova fonte", ">42")
-        assert "rifiutata" in await path(ui, "Fonti Telegram", "Nuova fonte", ">42")
+        assert "rifiutata" in await path(
+            ui, "📡 Fonti Telegram", "➕ Crea nuova fonte", ">Demo", ">42"
+        )
+        assert "rifiutata" in await path(
+            ui, "📡 Fonti Telegram", "➕ Crea nuova fonte", ">Demo", ">42"
+        )
         ui.reg.client.get_entity.assert_awaited_once()
         assert not ui.router.sources.list_all()
 
@@ -790,3 +870,360 @@ def test_channel_identity(ui, broadcast, username, expected):
     entity.left = True
     with pytest.raises(PermissionError):
         asyncio.run(source_identity(ui.reg, -1000000000044, 99))
+
+
+EXPECTED = [
+    ["▶️ Avvia", "⏸️ Pausa"],
+    ["🔄 Riprendi", "🛑 Stop"],
+    ["🚨 Stop emergenza", "⚙️ Settings"],
+    ["📡 Fonti Telegram", "🧩 Parser"],
+    ["🔌 Provider", "📋 Cronologia"],
+    ["🔔 Notifiche", "📊 Stato sistema"],
+    ["💾 Backup", "🔄 Aggiornamenti"],
+]
+SECTIONS = {
+    "⚙️ Settings": [
+        "⏱️ Timeout",
+        "🔄 Riconnessione",
+        "🔔 Notifiche",
+        "🛡️ Sicurezza",
+        "💾 Backup e ripristino",
+        "🌐 Lingua",
+        "🔍 Diagnostica",
+        "📦 Aggiornamenti",
+        "⬅️ Menu principale",
+    ],
+    "📡 Fonti Telegram": [
+        "➕ Crea nuova fonte",
+        "📋 Elenco fonti",
+        "✏️ Modifica fonte",
+        "🧩 Configura parser",
+        "🧪 Test messaggio",
+        "⏸️ Sospendi fonte",
+        "🗑️ Elimina fonte",
+        "⬅️ Menu principale",
+    ],
+    "🧩 Parser": [
+        "➕ Crea parser",
+        "📋 Elenco parser",
+        "✏️ Modifica regole",
+        "📝 Messaggio di esempio",
+        "🧩 Associa campi",
+        "🧪 Test parser",
+        "👁️ Anteprima risultato",
+        "💾 Salva versione",
+        "🕘 Cronologia versioni",
+        "↩️ Ripristina versione",
+        "⬅️ Menu principale",
+    ],
+    "🔌 Provider": [
+        "➕ Aggiungi provider",
+        "📋 Elenco provider",
+        "⚙️ Configura adapter",
+        "🧩 Configura mapping",
+        "🔘 Catalogo pulsanti",
+        "🔗 Associa fonte Telegram",
+        "🧪 Test connessione",
+        "🟢 Abilita provider",
+        "⏸️ Disabilita provider",
+        "🔍 Diagnostica",
+        "⬅️ Menu principale",
+    ],
+}
+
+
+def labels(keys):
+    return [[b.text for b in row] for row in keys.inline_keyboard]
+
+
+@pytest.mark.parametrize("entry", [cell for row in EXPECTED for cell in row])
+def test_official_layout(ui, entry):
+    async def exercise():
+        title, keys = await ui.dispatch(1)
+        assert title.startswith("🤖 POLYGUN-BRIDGE") and "attivo" in title
+        assert labels(keys) == EXPECTED
+        body, sub = await ui.dispatch(1, token=button(keys, entry))
+        assert sub and "rifiutata" not in body
+        if entry in SECTIONS:
+            assert labels(sub) == [[label] for label in SECTIONS[entry]]
+            for label in SECTIONS[entry]:
+                _, keys = await ui.dispatch(1)
+                _, sub = await ui.dispatch(1, token=button(keys, entry))
+                text, markup = await ui.dispatch(1, token=button(sub, label))
+                assert markup and "rifiutata" not in text, (label, text)
+        if entry == "⏸️ Pausa":
+            assert "in pausa" in (await ui.dispatch(1))[0]
+
+    asyncio.run(exercise())
+
+
+def test_shared_library(ui):
+    from polygun_bridge.sources.profiles import library
+
+    async def exercise():
+        example = URL + " Over 2.5 YES"
+        assert "salvata" in await path(
+            ui,
+            "🧩 Parser",
+            "➕ Crea parser",
+            ">Sport",
+            "compact",
+            ">" + example,
+            "Salva",
+            "Conferma",
+        )
+        first = ui.revisions()[0][0]
+        for chat in ("42", "43"):
+            await path(
+                ui,
+                "📡 Fonti Telegram",
+                "➕ Crea nuova fonte",
+                ">Desk",
+                ">" + chat,
+                "Sospendi procedura",
+                "Riprendi procedura",
+                "it",
+                "standard",
+                "Nessuno",
+                "Sport",
+                "Nessuno",
+                "3600",
+                "exact",
+                "Sì",
+                "Conferma",
+                "Abilita",
+            )
+            assert ui.router.sources.is_authorized(chat)
+        await path(
+            ui,
+            "🧩 Parser",
+            "✏️ Modifica regole",
+            "Sport",
+            "Prefisso",
+            ">#tip",
+            "Salva",
+            "Conferma",
+        )
+        assert library(ui.db, "Sport")["policy"]["prefix"] == "#tip"
+        intake = Intake(ui.db, ui.router.sources)
+        for chat in ("42", "43"):
+            local = policy(ui.db, ui.router.sources.get(chat)["id"])
+            assert local.template == "Sport" and local.prefix is None
+            assert (
+                intake.accept(
+                    source_telegram_id=chat, telegram_message_id=1, body=example
+                )["reason"]
+                == "filtered"
+            )
+            assert (
+                intake.accept(
+                    source_telegram_id=chat,
+                    telegram_message_id=2,
+                    body="#tip " + example,
+                )["reason"]
+                == "unverified_market"
+            )
+        route = ("🧩 Parser", "↩️ Ripristina versione", "Sport", f"v{first}")
+        assert "#tip → None" in await path(ui, *route)
+        await path(ui, *route, "Salva", "Conferma")
+        assert library(ui.db, "Sport")["policy"]["prefix"] is None
+        assert len(ui.revisions()) == 3
+
+    asyncio.run(exercise())
+
+
+def test_navigation_recovery(ui):
+    async def exercise():
+        route = ("📡 Fonti Telegram", "➕ Crea nuova fonte", ">Desk", ">42")
+        await path(ui, *route, *DEFAULTS, "Annulla")
+        assert not ui.router.sources.get("42")
+        await path(
+            ui, *route, *DEFAULTS[:5], ">999999", ">15", "exact", "No", "Conferma"
+        )
+        row = ui.router.sources.get("42")
+        assert not row["enabled"] and policy(ui.db, row["id"]).ttl == 15
+        assert "Fonti Telegram" in await path(
+            ui, "📡 Fonti Telegram", "📋 Elenco fonti", "⬅️ Indietro"
+        )
+        assert "POLYGUN-BRIDGE" in await path(
+            ui, "📡 Fonti Telegram", "📋 Elenco fonti", "🏠 Menu principale"
+        )
+        assert "categorie attive" in await path(ui, "🔔 Notifiche", "Test locale")
+        assert "SQLite integro" in await path(
+            ui, "🔄 Aggiornamenti", "Rollback", "Conferma"
+        )
+        assert "attesa obbligatoria" in await path(ui, "📊 Stato sistema", "Aggiorna")
+
+    asyncio.run(exercise())
+
+
+def test_full_history(ui):
+    async def exercise():
+        ui.router.sources.add("42", "private_chat", "Sport")
+        for i in range(1, 25):
+            Intake(ui.db, ui.router.sources).accept(
+                source_telegram_id="42",
+                telegram_message_id=i,
+                body=URL + f" Over {i}.5 YES",
+            )
+        route = ("📋 Cronologia", "Segnali", "Successiva ▶️", "Successiva ▶️")
+        assert "pagina 3" in await path(ui, *route)
+        assert "Segnale 1" in await path(ui, *route, "1 · unverified_market")
+        assert "pagina 2" in await path(ui, *route, "◀️ Precedente")
+
+    asyncio.run(exercise())
+
+
+def test_service_snapshot(ui, tmp_path):
+    from polygun_bridge.security import snapshots
+
+    async def exercise():
+        await path(ui, "💾 Backup", "Crea backup", "Annulla")
+        assert not snapshots.listing(ui.db.path)
+        await path(
+            ui,
+            "🧩 Parser",
+            "➕ Crea parser",
+            ">Demo",
+            "compact",
+            ">" + URL + " Over 2.5 YES",
+            "Salva",
+            "Conferma",
+        )
+        assert "permanente creato" in await path(
+            ui, "💾 Backup", "Crea backup", "Conferma"
+        )
+        (name,) = snapshots.listing(ui.db.path)
+        folder, key = snapshots.paths(ui.db.path)
+        assert key.stat().st_mode & 0o777 == 0o600 and key.parent != folder
+        assert b"library/Demo" not in (folder / name).read_bytes()
+        assert "live invariato" in await path(
+            ui, "💾 Backup", "Elenco e ripristino", name, "Conferma"
+        )
+        db = Database(next(folder.glob("restore-*/bridge.db")))
+        assert db.get_setting("library/Demo") == ui.db.get_setting("library/Demo")
+        assert db.execute("SELECT paused FROM service_state").fetchone()[0]
+        db.close()
+        assert not ui.router.service.status()["paused"]
+        key.chmod(0o644)
+        with pytest.raises(PermissionError):
+            snapshots.create(ui.db.path)
+        key.unlink()
+        with pytest.raises(PermissionError):
+            snapshots.create(ui.db.path)
+        with pytest.raises(ValueError):
+            snapshots.stage(ui.db.path, "../db")
+
+    asyncio.run(exercise())
+
+
+def test_mapping_restore(ui):
+    import json
+
+    async def exercise():
+        reg = ui.reg
+        await install(reg, 99, "alpha", "alphabot", 8, "markets", "Market")
+        reg.client.messages[8] = sample(
+            8, raw_text="Assets: 20 USD\nTurnover: 30 USD\nNet: -1.50 USD"
+        )
+        await install(
+            reg,
+            99,
+            "alpha",
+            "alphabot",
+            8,
+            "portfolio",
+            "Assets\ntotal_volume=Turnover\ntotal_pnl=Net",
+        )
+        a = reg.slots["alpha"].adapter
+        assert (
+            json.loads(a.payload(reg.client.messages[8], "portfolio", None))[
+                "total_pnl"
+            ]
+            == "-1.50"
+        )
+        route = ("🔌 Provider", "🧩 Configura mapping", "alpha", "v1")
+        assert "rifiutata" in await path(ui, *route, "Conferma")
+        assert reg.slots["alpha"].adapter is a
+        reg.client.messages[8] = sample(8)
+        assert "passive-3" in await path(ui, *route, "Conferma")
+        recovered = configured(reg.client, ui.router.service, ENV)
+        assert recovered.slots["alpha"].adapter.labels == {"markets": "Market"}
+        assert recovered.paused("alpha")
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "Amount: 2 USD",
+        "Amount: 2 USD\nAmount: 2 USD",
+        "Amount: 2 USD\nFee: NaN USD",
+        "Amount: 2 USD\nFee: 4 USD\nOther: 2 USD",
+        "Fee: 4 USD\nAmount: 2 USD",
+    ],
+)
+def test_multiline_closed(ui, body):
+    from polygun_bridge.providers.configurable import Passive
+
+    adapter = Passive(
+        ui.reg, "alpha", "alphabot", 8, {"balance": "Amount\nfees=Fee"}, 1
+    )
+    with pytest.raises(ValueError):
+        adapter.payload(sample(8, raw_text=body), "balance", None)
+    with pytest.raises(ValueError):
+        Passive(ui.reg, "alpha", "alphabot", 8, {"balance": "Amount\nfees=amount"}, 1)
+
+
+def test_provider_probe_and_pause(ui):
+    async def exercise():
+        await ui.reg.connect("polygun")
+        probe = ("🔌 Provider", "🧪 Test connessione", "polygun")
+        assert "verificata" in await path(ui, *probe)
+        ui.reg.client.by_id[7] = "changed"
+        assert "rifiutata" in await path(ui, *probe)
+        await path(ui, "🔌 Provider", "⏸️ Disabilita provider", "polygun", "Conferma")
+        assert "sospeso" in await path(ui, *probe)
+
+    asyncio.run(exercise())
+
+
+def test_emergency_while_limited(ui, monkeypatch):
+    import time
+
+    from aiogram.types import CallbackQuery, Chat, Message, Update
+    from aiogram.types import User as Actor
+
+    from polygun_bridge.management_bot.aiogram_bind import build_dispatcher
+
+    async def exercise():
+        bot, dp = build_dispatcher(ui.router, "99:offline", ui.reg)
+        delivery = AsyncMock()
+        monkeypatch.setattr(Message, "answer", delivery)
+        owner = Actor(id=1, is_bot=False, first_name="test")
+        msg = Message(
+            message_id=7,
+            date=datetime.now(UTC),
+            chat=Chat(id=1, type="private"),
+            from_user=owner,
+            text="/menu",
+        )
+        await dp.feed_update(bot, Update(update_id=1, message=msg))
+        data = button(delivery.await_args.kwargs["reply_markup"], "🚨 Stop emergenza")
+        ui.db.set_setting("panel_wait/1", str(time.time() + 60))
+        query = CallbackQuery(
+            id="2",
+            from_user=owner,
+            chat_instance="local",
+            data=data,
+            message=msg.model_copy(
+                update={"from_user": Actor(id=99, is_bot=True, first_name="bot")}
+            ),
+        )
+        await dp.feed_update(bot, Update(update_id=2, callback_query=query))
+        assert ui.router.service.status()["emergency_stop"]
+        assert delivery.await_count == 1
+        await bot.session.close()
+
+    asyncio.run(exercise())

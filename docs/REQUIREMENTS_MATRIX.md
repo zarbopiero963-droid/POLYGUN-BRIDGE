@@ -778,4 +778,4 @@ S06 | 6,14,22 | Scadenze e ripristino v5 | providers/registry.py, polygun/live.p
 
 ## Estensione gestionale della issue #20 · PR #26
 
-La [matrice dedicata](ISSUE_20_MATRIX.md) dettaglia i requisiti S01–S20, A01–A13, B01–B14, D01–D14 ed E01–E04 con file, prove e limiti. I codici sono locali a quella matrice. Le righe R01–R30 del README restano invariate. Il pannello, i profili passivi e le regole guidate sono verificabili offline. Restano aperti la verifica indipendente e il collaudo autentico.
+La [matrice dedicata](ISSUE_20_MATRIX.md) dettaglia i requisiti S01–S20, A01–A13, B01–B14, D01–D14, E01–E04 e UI01–UI16 con file, prove e limiti. I codici sono locali a quella matrice. Le righe R01–R30 del README restano invariate. Il pannello, i profili passivi e le regole guidate sono verificabili offline. Restano aperti la verifica indipendente e il collaudo autentico.

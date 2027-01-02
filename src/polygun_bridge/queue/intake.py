@@ -14,7 +14,7 @@ from polygun_bridge.sources.registry import SourceRegistry
 from ..parsers.messages import LINK
 from ..parsers.signals import parse
 from ..security.inline import prohibited, sensitive
-from ..signals.contract import policy
+from ..sources.profiles import profile, resolve
 
 
 def restricted(body):
@@ -73,8 +73,8 @@ class Intake:
         if restricted(body):
             self._event("warning", "message_rejected", "restricted_content")
             return {"state": "rejected", "reason": "restricted_content"}
-        config = policy(self.db, source["id"])
-        parsed = parse(body, source["message_format"], config, received_at)
+        fmt, config = resolve(self.db, profile(self.db, source))
+        parsed = parse(body, fmt, config, received_at)
         if config.provider and parsed.fields:
             parsed.fields["binding"] = [config.provider, config.account]
         hashes = [content_hash]
