@@ -14,6 +14,7 @@ from ..models import Freshness
 from ..parsers.messages import valid_market
 from ..security.access import assert_owner
 from ..security.inline import prohibited
+from ..sources.profiles import allowed_scope
 from .base import Adapter, Result, State
 from .recovery import Failure, classify, deadline, mandatory_until
 from .screens import page
@@ -83,6 +84,9 @@ class Registry:
                 != manifest
             ):
                 raise ValueError("mapping version conflict")
+        timeout = float(self.db.get_setting(f"timeout/{m.id}", str(timeout)))
+        if not 0 < timeout <= 120:
+            raise ValueError
         slot = Slot(adapter, timeout)
         wait = self.db.get_setting(self._wait_key(m.id))
         if wait:
@@ -250,7 +254,8 @@ class Registry:
             return
         for key, slot in self.slots.items():
             if (
-                slot.retry_at
+                self.db.get_setting(f"auto_reconnect/{key}", "on") == "on"
+                and slot.retry_at
                 and slot.retry_at <= time.time()
                 and not slot.denied
                 and not slot.permanent
@@ -381,6 +386,12 @@ class Registry:
             + ("\nConfigurazione incompleta" if self.unavailable else "")
         )
 
+    def _scope_check(self, key, source_id, raw):
+        if source_id is not None and not allowed_scope(
+            self.db, source_id, json.loads(raw), self.scope(key)
+        ):
+            raise PermissionError("wrong signal scope")
+
     def _active(self, key, receipt):
         current = self.service.status()
         if (
@@ -391,17 +402,20 @@ class Registry:
             or not self.slots[key].connected
         ):
             raise PermissionError
-        if not self.db.execute(
-            """SELECT 1 FROM consultations c
+        row = self.db.execute(
+            """SELECT s.id,e.payload_json FROM consultations c
             LEFT JOIN requests r ON r.id=c.request_id
             LEFT JOIN messages m ON m.id=r.message_id
-            LEFT JOIN sources s ON s.id=m.source_id
+            LEFT JOIN sources s ON s.id=m.source_id LEFT JOIN extracted e ON e.message_id=m.id
             WHERE c.id=? AND c.provider=? AND c.account=? AND c.state='pending'
-            AND (c.request_id IS NULL OR (s.enabled=1 AND r.state='queued'
+            AND (c.request_id IS NULL OR (s.enabled=1 AND (r.state='queued' OR (r.state='suspended' AND r.reason='unverified_market'))
+            AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
             AND julianday(m.received_at)>=julianday('now','-1 hour')))""",
             (receipt, *self.scope(key)),
-        ).fetchone():
+        ).fetchone()
+        if not row:
             raise PermissionError
+        self._scope_check(key, *row)
 
     async def _read(self, key, receipt, action, arg):
         token = guard.set(lambda: self._active(key, receipt))
@@ -411,7 +425,7 @@ class Registry:
         finally:
             guard.reset(token)
 
-    async def consult(self, actor, text):
+    async def consult(self, actor, text, *, confirmed_signal=False):
         assert_owner(actor, self.service.owner_id)
         cmd, *args = text.split()
         key = self.selected
@@ -450,13 +464,17 @@ class Registry:
         if arg and arg.isdecimal():
             request = int(arg)
             row = self.db.execute(
-                """SELECT e.payload_json FROM requests r JOIN messages m ON m.id=r.message_id
+                """SELECT e.payload_json,s.id,r.state FROM requests r JOIN messages m ON m.id=r.message_id
             JOIN sources s ON s.id=m.source_id JOIN extracted e ON e.message_id=m.id
-            WHERE r.id=? AND s.enabled=1 AND r.state='queued' AND julianday(m.received_at)>=julianday('now','-1 hour')""",
+            WHERE r.id=? AND s.enabled=1 AND (r.state='queued' OR (r.state='suspended' AND r.reason='unverified_market')) AND (json_type(e.payload_json,'$.expires') IS NULL OR julianday(json_extract(e.payload_json,'$.expires'))>julianday('now'))
+            AND julianday(m.received_at)>=julianday('now','-1 hour')""",
                 (request,),
             ).fetchone()
             if not row or not row[0]:
                 raise ValueError
+            self._scope_check(key, row[1], row[0])
+            if row[2] == "suspended" and not (confirmed_signal or previous):
+                raise PermissionError("confirm signal")
             fields = json.loads(row[0], parse_float=Decimal)
             amount = fields.get("amount")
             minimum = slot.adapter.manifest.minimum

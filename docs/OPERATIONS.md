@@ -70,7 +70,7 @@ Eseguire un backup prima di procedere. Come root eseguire `sh scripts/uninstall.
 
 Conservare il file protetto esistente. BRIDGE_PROVIDERS=polygun è il valore iniziale. /providers e /connections elencano gli adattatori configurati. /providers select polygun cambia la selezione. /providers off polygun interrompe la consultazione e memorizza la pausa. /providers on polygun richiede una nuova connessione. Dopo un ripristino riabilitare separatamente i provider desiderati e verificare /status prima di /resume.
 
-Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Le voci Backup e ripristino e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.
+Il comando /sources format ID json:link usa il campo link come URL. La presenza contemporanea di link e url è ambigua. Ripristino live e Aggiornamenti rimandano alle procedure locali autorizzate. Nessun comando remoto esegue operazioni privilegiate.
 
 Un BRIDGE_PROVIDERS vuoto usa polygun. Indicare gli ID separati da virgole. Il timeout locale BRIDGE_TIMEOUT_POLYGUN è facoltativo e usa secondi, con valore predefinito 30 e massimo 120. Il lettore PolyGun mantiene il proprio limite interno di 25 secondi. Consultare /capabilities per le evidenze e /connections per lo stato. I pulsanti della dashboard privi di callback verificato restano nascosti. Usare /markets URL oppure /markets ID. Dopo un timeout controllare /connections. Il monitor tenta la riconnessione mentre il servizio è attivo. Per anticipare una normale attesa di rete usare /providers on polygun. Non viene ripetuto automaticamente alcun invio.
 
@@ -139,3 +139,13 @@ Per la ricerca tramite URL, evitare una conversazione in attesa di input. Il bri
 Usare `/connections` per controllare il provider. Dopo errori transitori il monitor riprova la connessione con intervalli crescenti da 30 a 900 secondi dopo il ciclo iniziale. Una lettura interrotta da un errore di rete lascia almeno cinque secondi prima del recupero automatico. Se la chiusura fallisce il monitor ritenta il rilascio, senza aprire una seconda connessione mentre restano risorse da chiudere. Pausa e arresto impediscono la pianificazione automatica.
 
 In caso di identità rifiutata o configurazione non valida, verificare localmente sessione, identità, configurazione e orologio. Dopo la correzione usare `/providers on ID` oppure riavviare se è cambiato l'ambiente. Il comando non annulla le scadenze obbligatorie, neppure dopo disattivazione o riavvio. Non modificare manualmente le scadenze in SQLite. Il recupero non ripete le consultazioni sospese. Prima di un eventuale `/retry` verificare personalmente l'esito nella chat del provider.
+
+## Pannello privato
+
+Usare `/menu` per aprire il [pannello Telegram](TELEGRAM_PANEL.md). Solo il proprietario autenticato può configurare fonti, editor e profili. Stop controllato arresta il motore di ricezione e conserva il gestionale. Il riavvio del processo passa da `/restart` con conferma e da Restart=on-failure dell'unità installata. Se la chat è irraggiungibile, dalla macchina amministrata usare `sudo systemctl restart polygun-bridge.service` e verificare lo stato prima di riprendere. Un riavvio non sblocca un'emergenza.
+
+### Copie permanenti del gestionale
+
+Il servizio scrive nella directory privata del database. La sottodirectory `snapshots/` contiene archivi cifrati con nome UTC e suffisso `.sealed`. Conservare separatamente `snapshots.key` (0600, proprietario del servizio) e `catalog.key`. Chiavi, configurazione Linux e sessione Telegram non fanno parte di queste copie. Il timer root continua a usare le proprie chiavi e procedure. Un archivio locale e la chiave sulla stessa macchina non proteggono dalla compromissione dell'account di servizio. Trasferire le copie e le chiavi separatamente in luogo sicuro.
+
+Il ripristino guidato scrive solo in `snapshots/restore-*/bridge.db`. È una copia SQLite in chiaro privata, sospesa, con provider disattivati. Verificare lo spazio disponibile, custodire o rimuovere manualmente le copie di prova dopo il controllo e gestire la conservazione degli archivi. Il bot non applica una rotazione automatica né sostituisce il file live. Per il recupero del servizio fermare prima servizio e timer, seguire la procedura locale di ripristino con la chiave corrispondente e verificare proprietario, permessi, integrità e pausa prima di riattivare.

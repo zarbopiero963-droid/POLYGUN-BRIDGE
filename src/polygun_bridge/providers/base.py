@@ -24,6 +24,7 @@ class Evidence(StrEnum):
     SUPPORT = "supporto"
     TEST = "test sintetico"
     LIVE = "collaudo autentico"
+    OBSERVED = "formato osservato, semantica da verificare"
 
 
 class Capability(BaseModel):

@@ -1,9 +1,10 @@
 import re
+import time
 from datetime import UTC, datetime
 from hashlib import sha256
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramRetryAfter
 from aiogram.types import (
     InlineKeyboardButton,
     InlineKeyboardMarkup,
@@ -15,6 +16,7 @@ from aiogram.types import (
 from ..providers.base import UnverifiedButton
 from ..security.access import AccessDenied, assert_owner
 from .commands import COMMANDS, INFO, MENU
+from .console import Console
 
 
 def command_names():
@@ -110,6 +112,7 @@ def history_links(result):
 def build_dispatcher(router, token, reader=None):
     bot = Bot(token=token)
     dispatcher = Dispatcher()
+    console = Console(router, reader, bot.id)
 
     def keyboard():
         available = reader.actions(buttons=True) if reader else set()
@@ -201,16 +204,119 @@ def build_dispatcher(router, token, reader=None):
                 result, reply_markup=local_pages(reader, number), protect_content=True
             )
 
+    def rate_limited(handler):
+        # No replay of a mutation if the edit or acknowledgement was rate limited.
+        async def wrapped(event):
+            key = f"panel_wait/{router.service.owner_id}"
+            if time.time() < float(router.db.get_setting(key, "0")):
+                if (
+                    isinstance(event, Message)
+                    and private_owner(event, router.service.owner_id)
+                    and event.text in ("/emergency", "/stop", "/pause")
+                ):
+                    router.handle(event.from_user.id, event.text)
+                elif (
+                    not isinstance(event, Message)
+                    and local_owner(event)
+                    and time.monotonic() <= console.until
+                    and console.buttons.get(event.data) == ("emergency",)
+                ):
+                    console.clear()
+                    router.handle(event.from_user.id, "/emergency")
+                return
+            try:
+                return await handler(event)
+            except TelegramRetryAfter as exc:
+                router.db.set_setting(
+                    key,
+                    str(
+                        max(
+                            float(router.db.get_setting(key, "0")),
+                            time.time() + max(1, exc.retry_after),
+                        )
+                    ),
+                )
+
+        return wrapped
+
+    @dispatcher.callback_query(F.data.startswith("ui:"))
+    @rate_limited
+    async def on_panel(query):
+        if not local_owner(query):
+            return
+        if query.data not in console.buttons or time.monotonic() > console.until:
+            await query.answer("Pannello scaduto. Riapri /menu.")
+            return
+        if console.busy:
+            await query.answer("Operazione in corso")
+            return
+        if console.buttons[query.data] == ("emergency",):
+            body, markup = await console.dispatch(query.from_user.id, token=query.data)
+            await query.answer()
+        else:
+            await query.answer()
+            body, markup = await console.dispatch(query.from_user.id, token=query.data)
+        if not markup:
+            return
+        try:
+            await query.message.edit_text(
+                body, reply_markup=markup, disable_web_page_preview=True
+            )
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                await query.message.answer(
+                    body,
+                    reply_markup=markup,
+                    protect_content=True,
+                    disable_web_page_preview=True,
+                )
+        if router.restart:
+            await dispatcher.stop_polling()
+
     @dispatcher.message()
+    @rate_limited
     async def on_command(message):
         if not private_owner(message, router.service.owner_id) or not message.text:
             return
         actor = message.from_user.id
-        text = MENU.get(message.text, message.text)
+        text = MENU.get(message.text, message.text).strip()
         if (
             text not in ("/stop", "/emergency", "/pause")
             and abs((datetime.now(UTC) - message.date).total_seconds()) > 120
         ):
+            return
+        if text in ("/menu", "/start", "/settings") or (
+            console.pending and not text.startswith("/")
+        ):
+            if text == "/settings" and not console.busy:
+                body, markup = await console.run("settings")
+            else:
+                body, markup = await console.dispatch(
+                    actor, text=None if text.startswith("/") else text
+                )
+            await message.answer(
+                body,
+                reply_markup=markup,
+                protect_content=True,
+                disable_web_page_preview=True,
+            )
+            return
+        console.clear()
+        parts = text.split()
+        if parts[:2] in (["/sources", "add"], ["/sources", "on"]):
+            body, markup = console.confirm(
+                "Verificare e autorizzare la fonte Telegram?", "verify_command", text
+            )
+            await message.answer(body, reply_markup=markup, protect_content=True)
+            return
+        if parts[:1] == ["/restart"] or parts[:2] == ["/sources", "remove"]:
+            if parts[0] == "/restart":
+                body, markup = console.confirm(
+                    "Riavviare il processo gestionale?", "restart"
+                )
+            else:
+                body, markup = console.confirm("Rimuovere la fonte?", "cmd", text)
+            await message.answer(body, reply_markup=markup, protect_content=True)
             return
         event = None
         if (

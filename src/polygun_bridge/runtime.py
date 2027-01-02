@@ -18,6 +18,7 @@ from .notifications.delivery import Delivery
 from .providers import configured
 from .queue.intake import Intake
 from .security.access import assert_owner
+from .signals.contract import policy
 from .telegram.receiver import build_telethon_client
 from .telegram.wiring import assert_session_private, network_allowed
 
@@ -140,7 +141,8 @@ async def run(router):
             assert_owner(me.id, owner)
             if getattr(me, "bot", False):
                 raise PermissionError
-        await registry.start()
+        if registry.slots:
+            await registry.start()
         if not bot:
             raise PermissionError
         async with asyncio.timeout(15):
@@ -166,13 +168,25 @@ async def run(router):
                 await notify("database_error")
                 configure_logging().error("intake_failure")
 
-        @client.on(events.MessageEdited(incoming=True))
+        @client.on(events.MessageEdited())
         async def edited(event):
-            if event.chat_id in peers:
-                try:
+            try:
+                if event.chat_id in peers:
                     await observe(event.message)
-                except sqlite3.Error:
-                    await notify("database_error")
+                elif (
+                    type(event.chat_id) is int
+                    and type(event.id) is int
+                    and event.id > 0
+                ):
+                    chat = str(event.chat_id)
+                    intake.edited(chat, event.id)
+                    if (
+                        router.sources.is_authorized(chat)
+                        and policy(router.db, router.sources.get(chat)["id"]).notify
+                    ):
+                        await notify("market_unknown")
+            except sqlite3.Error:
+                await notify("database_error")
 
         async def process(event):
             if (
@@ -195,12 +209,22 @@ async def run(router):
             state = router.service.status()
             if state["paused"] or state["emergency_stop"] or not state["running"]:
                 return
+            forwarded = getattr(getattr(event, "fwd_from", None), "date", None)
+            if getattr(event, "edit_date", None) or (
+                forwarded and forwarded > event.date
+            ):
+                intake.edited(chat, event.id)
+                if policy(router.db, router.sources.get(chat)["id"]).notify:
+                    await notify("market_unknown")
+                return
             result = intake.accept(
                 source_telegram_id=chat,
                 telegram_message_id=event.id,
                 body=event.raw_text or "",
-                received_at=event.date,
+                received_at=min(event.date, forwarded) if forwarded else event.date,
             )
+            if not policy(router.db, router.sources.get(chat)["id"]).notify:
+                return
             await notify("message_received")
             await notify(
                 {

@@ -196,3 +196,20 @@ def config_snapshot(source, target, key, *, restore_config=False):
         out.write(data)
         out.flush()
         os.fsync(out.fileno())
+
+
+def verify_roundtrip(source):
+    """Owner diagnostic on a disposable snapshot, never replace the running DB."""
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        key = root / "ephemeral.key"
+        key.touch(mode=0o600, exist_ok=False)
+        key.write_bytes(Fernet.generate_key())
+        backup(source, root / "db.sealed", key)
+        restore(root / "db.sealed", root / "restored", key)
+        with closing(sqlite3.connect(root / "restored")) as copy:
+            _validate_bridge(copy)
+            if copy.execute("SELECT running,paused FROM service_state").fetchall() != [
+                (0, 1)
+            ]:
+                raise ValueError
